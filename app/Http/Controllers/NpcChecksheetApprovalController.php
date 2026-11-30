@@ -329,11 +329,11 @@ class NpcChecksheetApprovalController extends Controller
             return redirect()->route('checksheet-approvals.show', $checksheet->hashed_id)->with('success', $msg);
         }
         
-        if ($action === 'reject_to_qc') {
-            if (!auth()->user()->canRejectChecksheetToQc($checksheet)) {
-                abort(403, 'You do not have permission to reject this checksheet directly to QC.');
-            }
+        if (!auth()->user()->canApproveChecksheetStage($status)) {
+            abort(403, 'You do not have the required Role or Permission to approve/reject at this stage.');
+        }
 
+        if ($action === 'reject' || $action === 'reject_to_qc') {
             if ($part && $part->delivered_qty > 0) {
                 $msg = 'Cannot reject to QC because part delivery has already started.';
                 if ($request->expectsJson()) {
@@ -432,94 +432,6 @@ class NpcChecksheetApprovalController extends Controller
             }
 
             return redirect($redirectUrl)->with('success', $successMsg);
-        }
-
-        if (!auth()->user()->canApproveChecksheetStage($status)) {
-            abort(403, 'You do not have the required Role or Permission to approve/reject at this stage.');
-        }
-
-        if ($action === 'reject') {
-            $request->validate([
-                'reject_reason' => 'required|string|max:1000'
-            ]);
-
-            $updateData['reject_reason'] = $request->reject_reason;
-            $updateData['rejected_by_id'] = $userId;
-            $updateData['rejected_from_stage'] = $status;
-            $updateData['rejected_at'] = $now;
-            $updateData['resubmitted_by_id'] = null;
-            $updateData['resubmitted_at'] = null;
-
-            if ($request->hasFile('reject_photo')) {
-                $file = $request->file('reject_photo');
-                $filename = 'reject_' . $checksheet->id . '_' . time() . '.' . $file->getClientOriginalExtension();
-                $path = $file->storeAs('checksheets/rejects', $filename, 'public');
-                $updateData['reject_photo_path'] = $path;
-            } elseif ($request->filled('reject_photo_base64')) {
-                $base64Data = $request->input('reject_photo_base64');
-                if (preg_match('/^data:image\/(\w+);base64,/', $base64Data, $type)) {
-                    $base64Data = substr($base64Data, strpos($base64Data, ',') + 1);
-                    $type = strtolower($type[1]);
-                    if (!in_array($type, ['jpg', 'jpeg', 'png', 'gif', 'webp'])) {
-                        $type = 'jpg';
-                    }
-                    $base64Data = base64_decode($base64Data);
-                    if ($base64Data !== false) {
-                        $filename = 'reject_' . $checksheet->id . '_' . time() . '.' . $type;
-                        $path = 'checksheets/rejects/' . $filename;
-                        \Illuminate\Support\Facades\Storage::disk('public')->put($path, $base64Data);
-                        $updateData['reject_photo_path'] = $path;
-                    }
-                }
-            }
-
-            if ($status === 'WAITING_MGM_MGR') {
-                $updateData['approval_status'] = 'WAITING_QE_MGR';
-                $updateData['qe_mgr_id'] = null;
-                $updateData['qe_mgr_date'] = null;
-            } elseif ($status === 'WAITING_QE_MGR') {
-                $updateData['approval_status'] = 'WAITING_MGM_ASSMAN';
-                $updateData['mgm_assman_id'] = null;
-                $updateData['mgm_assman_date'] = null;
-            } elseif ($status === 'WAITING_MGM_ASSMAN') {
-                $updateData['approval_status'] = 'WAITING_MGM_SPV';
-                $updateData['mgm_spv_id'] = null;
-                $updateData['mgm_spv_date'] = null;
-            } elseif ($status === 'WAITING_QE_ASSMAN') {
-                $updateData['approval_status'] = 'WAITING_MGM_SPV';
-                $updateData['mgm_spv_id'] = null;
-                $updateData['mgm_spv_date'] = null;
-            } elseif ($status === 'WAITING_MGM_SPV') {
-                $updateData['approval_status'] = 'WAITING_QE_SPV';
-                $updateData['qe_spv_id'] = null;
-                $updateData['qe_spv_date'] = null;
-            } elseif ($status === 'WAITING_QE_SPV') {
-                $updateData['approval_status'] = 'WAITING_MGM_STAFF';
-                $updateData['mgm_staff_id'] = null;
-                $updateData['mgm_staff_date'] = null;
-            } elseif ($status === 'WAITING_MGM_STAFF') {
-                $updateData['approval_status'] = 'WAITING_QE_STAFF';
-                $updateData['mgm_checked_by'] = null;
-                $updateData['mgm_check_date'] = null;
-                if ($part) {
-                    $part->update(['status' => 'WAITING_MGM_CHECK']);
-                }
-            } else {
-                if ($request->expectsJson()) {
-                    $request->session()->flash('error', 'Cannot reject at this state.');
-                    return response()->json(['redirect' => route('checksheet-approvals.show', $checksheet->hashed_id)]);
-                }
-                return redirect()->back()->with('error', 'Cannot reject at this state.');
-            }
-
-            $checksheet->update($updateData);
-
-            if ($request->expectsJson()) {
-                $request->session()->flash('success', 'Checksheet successfully rejected and returned to the previous step.');
-                return response()->json(['redirect' => $redirectUrl]);
-            }
-
-            return redirect($redirectUrl)->with('success', 'Checksheet successfully rejected and returned to the previous step.');
         }
 
         // If currently approving at or past the stage that originally rejected it, clear active rejection data
