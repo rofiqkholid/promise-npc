@@ -128,7 +128,13 @@ class ProductionTrackingController extends Controller
                 ->filter(function ($query) {
                     // Search is already handled in buildQuery()
                 })
-                ->order(function ($query) {
+                ->order(function ($query) use ($statusParam) {
+                    if (
+                        request('work_status_filter') === 'pending' &&
+                        in_array($statusParam, ['WAITING_DEPT_CONFIRM', 'WAITING_QE_CHECK', 'WAITING_MGM_CHECK'], true)
+                    ) {
+                        $query->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END ASC', [$statusParam]);
+                    }
                     $query->orderBy('created_at', 'desc');
                 })
                 ->addIndexColumn()
