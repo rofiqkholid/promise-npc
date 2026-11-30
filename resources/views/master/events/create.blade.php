@@ -279,7 +279,14 @@
                         </div>
                     </div>
 
-                    <div class="part-schedule-container hidden mt-4 pt-3 border-t border-slate-200 dark:border-gray-700" data-part-index="${partIndex}"></div>
+                    <div class="part-schedule-container mt-4 pt-3 border-t border-slate-200 dark:border-gray-700" data-part-index="${partIndex}">
+                        <div class="text-xs font-semibold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                            <i class="fa-solid fa-route"></i> Process &amp; Quality Schedule
+                        </div>
+                        <div class="text-xs text-gray-500 dark:text-gray-400 italic bg-white dark:bg-gray-800 border border-dashed border-slate-300 dark:border-gray-600 px-3 py-2.5">
+                            Select a <strong>Part Number</strong> above to display its process list, QE target, and MGM target.
+                        </div>
+                    </div>
                 </div>
             `;
             
@@ -306,8 +313,17 @@
             const dropdown = partItem.querySelector('.part-autocomplete');
             let acTimer;
 
+            const schedulePlaceholderHtml = `
+                <div class="text-xs font-semibold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                    <i class="fa-solid fa-route"></i> Process &amp; Quality Schedule
+                </div>
+                <div class="text-xs text-gray-500 dark:text-gray-400 italic bg-white dark:bg-gray-800 border border-dashed border-slate-300 dark:border-gray-600 px-3 py-2.5">
+                    Select a <strong>Part Number</strong> above to display its process list, QE target, and MGM target.
+                </div>
+            `;
+
             function syncScheduleConstraints() {
-                if (!scheduleContainer || scheduleContainer.classList.contains('hidden')) return;
+                if (!scheduleContainer) return;
                 const maxDelv = deliveryDateInput ? deliveryDateInput.value : '';
                 const procInputs = scheduleContainer.querySelectorAll('.proc-date-input');
                 let minDate = '';
@@ -452,8 +468,7 @@
                 partNoInput.value = '';
                 partNameInput.value = '';
                 productIdInput.value = '';
-                scheduleContainer.innerHTML = '';
-                scheduleContainer.classList.add('hidden');
+                scheduleContainer.innerHTML = schedulePlaceholderHtml;
                 
                 const q = this.value.trim();
                 

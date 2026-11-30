@@ -124,9 +124,29 @@ class NpcPartController extends Controller
             'part_name' => 'required|string|max:255',
             'qty' => 'required|integer|min:1',
             'delivery_date' => 'required|date',
+            'routing' => 'nullable|array',
+            'routing.*.process_id' => 'nullable|integer',
+            'routing.*.process_name' => 'required_with:routing|string',
+            'routing.*.department_id' => 'required_with:routing|exists:npc_departments,id',
+            'routing.*.target_completion_date' => 'required_with:routing|date',
+            'routing.*.sequence_order' => 'required_with:routing|integer',
+            'qc_target_date' => 'nullable|date',
+            'mgm_target_date' => 'nullable|date',
         ], [
             'part_no.exists' => "The Part Number you entered is invalid or not part of this event's Customer."
         ]);
+
+        if ($request->filled('routing') || $request->filled('qc_target_date') || $request->filled('mgm_target_date')) {
+            $scheduleError = \App\Services\PartRoutingService::validateSchedule(
+                $request->delivery_date,
+                $request->input('routing', []),
+                $request->qc_target_date,
+                $request->mgm_target_date
+            );
+            if ($scheduleError) {
+                return back()->withInput()->with('error', $scheduleError);
+            }
+        }
 
         $product = null;
         if ($request->filled('product_id')) {
@@ -193,7 +213,14 @@ class NpcPartController extends Controller
             }
         }
 
-        // Process schedules will be configured natively using the Setup Routing feature.
+        if ($request->filled('routing') && $request->filled('qc_target_date') && $request->filled('mgm_target_date')) {
+            \App\Services\PartRoutingService::applyScheduleToPart(
+                $part,
+                $request->input('routing', []),
+                $request->qc_target_date,
+                $request->mgm_target_date
+            );
+        }
 
         return redirect()->route('events.parts.index', $event->id)->with('success', 'Part / Item added to event successfully.');
     }
@@ -371,7 +398,11 @@ class NpcPartController extends Controller
      */
     public function selectProducts(Request $request)
     {
-        $query = Product::with('vehicleModel.customer');
+        $query = Product::with([
+            'vehicleModel.customer',
+            'masterRoutings.process.departments',
+            'masterRoutings.department',
+        ]);
 
         // HANYA tampilkan product yang sudah disetup routing (proses) ATAU checksheet-nya
         if (!$request->boolean('all_products')) {
@@ -398,16 +429,23 @@ class NpcPartController extends Controller
 
         $products = $query->limit(30)->get();
 
-        // Include default process_name from NpcMasterRouting mapping
+        // Include default process_name and full master routings
         foreach ($products as $prod) {
-            $routing = NpcMasterRouting::with('process')
-                ->where('part_id', $prod->id)
-                ->orderBy('sequence_order', 'asc')
-                ->first();
+            $routing = $prod->masterRoutings->first();
 
             $prod->process_name = ($routing && $routing->process) ? $routing->process->process_name : null;
             $prod->model_name = $prod->vehicleModel ? $prod->vehicleModel->name : 'N/A';
             $prod->customer_name = ($prod->vehicleModel && $prod->vehicleModel->customer) ? $prod->vehicleModel->customer->code : 'N/A';
+            $prod->routings = $prod->masterRoutings->map(function ($mr) {
+                $defaultDept = $mr->department ?? ($mr->process ? $mr->process->departments->first() : null);
+                return [
+                    'process_id' => $mr->process_id,
+                    'process_name' => optional($mr->process)->process_name ?? '-',
+                    'department_id' => $mr->department_id ?? optional($defaultDept)->id,
+                    'department_name' => optional($defaultDept)->name ?? '-',
+                    'sequence_order' => $mr->sequence_order,
+                ];
+            })->values();
         }
 
         return response()->json(['results' => $products]);
