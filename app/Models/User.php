@@ -288,6 +288,60 @@ class User extends Authenticatable
     }
 
     /**
+     * Check if user belongs to the given NpcDepartment (or is an admin).
+     */
+    public function belongsToNpcDepartment(?\App\Models\NpcDepartment $department): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($this->roles->contains(function ($role) {
+            $code = strtolower((string) ($role->code ?? ''));
+            $name = strtolower((string) ($role->role_name ?? $role->name ?? ''));
+            return in_array($code, ['admin', 'npc_admin', 'administrator'], true)
+                || in_array($name, ['admin', 'administrator'], true);
+        })) {
+            return true;
+        }
+
+        if (!$department) {
+            return false;
+        }
+
+        if (!empty($department->manager_id) && (string) $this->nik === (string) $department->manager_id) {
+            return true;
+        }
+
+        if (!empty($department->assman_id) && (string) $this->nik === (string) $department->assman_id) {
+            return true;
+        }
+
+        $userDeptId = $this->id_dept ?? $this->department_id ?? null;
+        if (empty($userDeptId)) {
+            return false;
+        }
+
+        if (!empty($department->sso_department_id)) {
+            return (int) $userDeptId === (int) $department->sso_department_id;
+        }
+
+        // Fallback: match via SSO departments table name/code when sso_department_id is not yet mapped
+        $ssoDept = \Illuminate\Support\Facades\DB::table('departments')->where('id', $userDeptId)->first();
+        if (!$ssoDept) {
+            return false;
+        }
+
+        $deptName = strtolower(trim((string) $department->name));
+        $deptFullName = strtolower(trim((string) ($department->full_name ?? '')));
+        $ssoName = strtolower(trim((string) ($ssoDept->name ?? '')));
+        $ssoCode = strtolower(trim((string) ($ssoDept->code ?? '')));
+
+        return ($deptName !== '' && ($ssoName === $deptName || $ssoCode === $deptName))
+            || ($deptFullName !== '' && ($ssoName === $deptFullName || $ssoCode === $deptFullName));
+    }
+
+    /**
      * Check if user has explicit permission for a route and action strictly
      * based on their role/user override permissions without role-bypass.
      *

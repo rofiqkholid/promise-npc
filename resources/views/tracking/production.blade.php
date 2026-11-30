@@ -826,6 +826,13 @@ $(document).ready(function() {
                     
                     if (row.status === 'WAITING_DEPT_CONFIRM') {
                         if (!activeProcess) return '';
+
+                        if (!row.can_manage_active_process) {
+                            const waitDept = activeProcess.department?.name || 'Assigned Dept';
+                            return `<div class="px-3 py-2 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600 text-[10px] text-gray-500 dark:text-gray-400 italic flex items-center justify-center gap-1.5 cursor-not-allowed w-full">
+                                <i class="fa-solid fa-lock text-[9px]"></i> Waiting ${waitDept}
+                            </div>`;
+                        }
                         
                         const isHold = activeProcess.status === 'HOLD';
                         const isLast = waitingProcesses.length === 1 && !isHold;

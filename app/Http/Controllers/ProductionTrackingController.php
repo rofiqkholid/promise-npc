@@ -206,6 +206,15 @@ class ProductionTrackingController extends Controller
                     return null;
                 });
             } elseif ($viewFile === 'tracking.production') {
+                $dt->addColumn('can_manage_active_process', function ($part) {
+                    $activeProcess = $part->processes->sortBy('sequence_order')->firstWhere(function ($p) {
+                        return in_array($p->status, ['WAITING', 'HOLD'], true);
+                    });
+                    if (!$activeProcess || !auth()->check()) {
+                        return false;
+                    }
+                    return auth()->user()->belongsToNpcDepartment($activeProcess->department);
+                });
                 $dt->addColumn('complete_process_url', function ($part) {
                     return route('tracking.process.complete', $part->hashed_id);
                 })
@@ -474,9 +483,15 @@ class ProductionTrackingController extends Controller
             $processId = $decodedIds[0] ?? null;
         }
 
-        $process = \App\Models\NpcPartProcess::where('id', $processId)
+        $process = \App\Models\NpcPartProcess::with('department')
+            ->where('id', $processId)
             ->where('npc_part_id', $part->id)
             ->firstOrFail();
+
+        if (!auth()->check() || !auth()->user()->belongsToNpcDepartment($process->department)) {
+            $deptName = optional($process->department)->name ?? 'assigned department';
+            return back()->with('error', "Unauthorized: only users from department '{$deptName}' can hold this process.");
+        }
 
         $process->update([
             'status' => 'HOLD',
@@ -499,9 +514,15 @@ class ProductionTrackingController extends Controller
             $processId = $decodedIds[0] ?? null;
         }
 
-        $process = \App\Models\NpcPartProcess::where('id', $processId)
+        $process = \App\Models\NpcPartProcess::with('department')
+            ->where('id', $processId)
             ->where('npc_part_id', $part->id)
             ->firstOrFail();
+
+        if (!auth()->check() || !auth()->user()->belongsToNpcDepartment($process->department)) {
+            $deptName = optional($process->department)->name ?? 'assigned department';
+            return back()->with('error', "Unauthorized: only users from department '{$deptName}' can resume this process.");
+        }
 
         $process->update([
             'status' => 'WAITING',
@@ -550,9 +571,19 @@ class ProductionTrackingController extends Controller
             $processId = $decodedIds[0] ?? null;
         }
 
-        $process = \App\Models\NpcPartProcess::where('id', $processId)
+        $process = \App\Models\NpcPartProcess::with('department')
+            ->where('id', $processId)
             ->where('npc_part_id', $part->id)
             ->firstOrFail();
+
+        if (!auth()->check() || !auth()->user()->belongsToNpcDepartment($process->department)) {
+            $deptName = optional($process->department)->name ?? 'assigned department';
+            $msg = "Unauthorized: only users from department '{$deptName}' can complete this process.";
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 403);
+            }
+            return back()->with('error', $msg);
+        }
 
         $photoPath = null;
         if ($request->hasFile('photo')) {
