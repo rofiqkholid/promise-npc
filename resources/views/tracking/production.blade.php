@@ -826,13 +826,6 @@ $(document).ready(function() {
                     
                     if (row.status === 'WAITING_DEPT_CONFIRM') {
                         if (!activeProcess) return '';
-
-                        if (!row.can_manage_active_process) {
-                            const waitDept = activeProcess.department?.name || 'Assigned Dept';
-                            return `<div class="px-3 py-2 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600 text-[10px] text-gray-500 dark:text-gray-400 italic flex items-center justify-center gap-1.5 cursor-not-allowed w-full">
-                                <i class="fa-solid fa-lock text-[9px]"></i> Waiting ${waitDept}
-                            </div>`;
-                        }
                         
                         const isHold = activeProcess.status === 'HOLD';
                         const isLast = waitingProcesses.length === 1 && !isHold;
@@ -853,7 +846,7 @@ $(document).ready(function() {
                         const modelName = (row.product?.vehicle_model?.name || 'Unknown Model').replace(/'/g, "\\'");
                         
                         let rollbackBtn = '';
-                        if (hasFinishedProcess) {
+                        if (hasFinishedProcess && row.can_rollback_previous_process) {
                             const csrf = $('meta[name="csrf-token"]').attr('content') || '';
                             rollbackBtn = `<form action="${row.rollback_process_url}" method="POST">
                                 <input type="hidden" name="_token" value="${csrf}">
@@ -861,6 +854,16 @@ $(document).ready(function() {
                                     <i class="fa-solid fa-rotate-left"></i> Rollback Previous Process
                                 </button>
                             </form>`;
+                        }
+
+                        if (!row.can_manage_active_process) {
+                            const waitDept = activeProcess.department?.name || 'Assigned Dept';
+                            return `<div class="flex flex-col items-end gap-2">
+                                <div class="px-3 py-2 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600 text-[10px] text-gray-500 dark:text-gray-400 italic flex items-center justify-center gap-1.5 cursor-not-allowed w-full">
+                                    <i class="fa-solid fa-lock text-[9px]"></i> Waiting ${waitDept}
+                                </div>
+                                ${rollbackBtn}
+                            </div>`;
                         }
                         
                         if (isHold) {

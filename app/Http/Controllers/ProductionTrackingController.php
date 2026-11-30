@@ -215,6 +215,17 @@ class ProductionTrackingController extends Controller
                     }
                     return auth()->user()->belongsToNpcDepartment($activeProcess->department);
                 });
+                $dt->addColumn('can_rollback_previous_process', function ($part) {
+                    $lastFinished = $part->processes->whereIn('status', ['FINISHED', 'HOLD'])->sortByDesc('sequence_order')->first();
+                    if (!$lastFinished || !auth()->check()) {
+                        return false;
+                    }
+                    $activeProcess = $part->processes->sortBy('sequence_order')->firstWhere(function ($p) {
+                        return in_array($p->status, ['WAITING', 'HOLD'], true);
+                    });
+                    return auth()->user()->belongsToNpcDepartment($lastFinished->department)
+                        || ($activeProcess && auth()->user()->belongsToNpcDepartment($activeProcess->department));
+                });
                 $dt->addColumn('complete_process_url', function ($part) {
                     return route('tracking.process.complete', $part->hashed_id);
                 })
