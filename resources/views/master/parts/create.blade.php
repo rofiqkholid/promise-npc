@@ -81,9 +81,11 @@
                     <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
                         Delivery Date <span class="text-red-500">*</span>
                     </label>
-                    <input type="date" name="delivery_date" required value="{{ old('delivery_date') }}"
+                    <input type="date" id="delivery_date_input" name="delivery_date" required value="{{ old('delivery_date') }}"
                         class="w-full border-gray-300 dark:border-gray-600 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm dark:bg-gray-700 dark:text-white">
                 </div>
+
+                <div id="part_schedule_container" class="col-span-1 md:col-span-2 hidden pt-4 border-t border-gray-200 dark:border-gray-700"></div>
 
 
 
@@ -109,9 +111,102 @@
         const searchResults = document.getElementById('search_results');
         const partNoInput = document.getElementById('part_no_input');
         const partNameInput = document.getElementById('part_name_input');
+        const deliveryDateInput = document.getElementById('delivery_date_input');
+        const scheduleContainer = document.getElementById('part_schedule_container');
         const customerId = "{{ optional($event->customerCategory)->customer_id }}";
         
         let debounceTimer;
+
+        function syncScheduleConstraints() {
+            if (!scheduleContainer || scheduleContainer.classList.contains('hidden')) return;
+            const maxDelv = deliveryDateInput ? deliveryDateInput.value : '';
+            const procInputs = scheduleContainer.querySelectorAll('.proc-date-input');
+            let minDate = '';
+            procInputs.forEach(input => {
+                if (minDate) input.setAttribute('min', minDate);
+                else input.removeAttribute('min');
+                if (maxDelv) input.setAttribute('max', maxDelv);
+                else input.removeAttribute('max');
+                if (input.value) minDate = input.value;
+            });
+            const qcInput = scheduleContainer.querySelector('.qc-date-input');
+            const mgmInput = scheduleContainer.querySelector('.mgm-date-input');
+            if (qcInput) {
+                if (minDate) qcInput.setAttribute('min', minDate);
+                else qcInput.removeAttribute('min');
+                if (maxDelv) qcInput.setAttribute('max', maxDelv);
+                else qcInput.removeAttribute('max');
+            }
+            if (mgmInput) {
+                const mgmMin = (qcInput && qcInput.value) ? qcInput.value : minDate;
+                if (mgmMin) mgmInput.setAttribute('min', mgmMin);
+                else mgmInput.removeAttribute('min');
+                if (maxDelv) mgmInput.setAttribute('max', maxDelv);
+                else mgmInput.removeAttribute('max');
+            }
+        }
+
+        function renderSchedule(routings) {
+            if (!routings || routings.length === 0) {
+                scheduleContainer.innerHTML = '';
+                scheduleContainer.classList.add('hidden');
+                return;
+            }
+            let rowsHtml = '';
+            routings.forEach((r, rIdx) => {
+                rowsHtml += `
+                    <div class="grid grid-cols-12 gap-2 items-center py-1.5 border-b border-slate-100 dark:border-gray-700/60 last:border-0">
+                        <div class="col-span-1 text-xs font-semibold text-gray-500 dark:text-gray-400">${rIdx + 1}</div>
+                        <div class="col-span-5 text-xs font-medium text-gray-800 dark:text-gray-200">
+                            ${r.process_name}
+                            <input type="hidden" name="routing[${rIdx}][process_id]" value="${r.process_id || ''}">
+                            <input type="hidden" name="routing[${rIdx}][process_name]" value="${r.process_name}">
+                            <input type="hidden" name="routing[${rIdx}][department_id]" value="${r.department_id || ''}">
+                            <input type="hidden" name="routing[${rIdx}][sequence_order]" value="${r.sequence_order || (rIdx + 1)}">
+                        </div>
+                        <div class="col-span-3">
+                            <span class="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600">${r.department_name || '-'}</span>
+                        </div>
+                        <div class="col-span-3">
+                            <input type="date" name="routing[${rIdx}][target_completion_date]" required class="proc-date-input w-full text-xs border-gray-300 dark:border-gray-600 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:bg-gray-700 dark:text-white">
+                        </div>
+                    </div>
+                `;
+            });
+            scheduleContainer.innerHTML = `
+                <div class="text-xs font-semibold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                    <i class="fa-solid fa-route"></i> Process &amp; Quality Schedule
+                </div>
+                <div class="bg-white dark:bg-gray-800 border border-slate-200 dark:border-gray-700 px-3 py-2 mb-3">
+                    <div class="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase text-gray-400 pb-1 border-b border-slate-200 dark:border-gray-700">
+                        <div class="col-span-1">#</div>
+                        <div class="col-span-5">Process</div>
+                        <div class="col-span-3">Dept</div>
+                        <div class="col-span-3">Target Date</div>
+                    </div>
+                    ${rowsHtml}
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 bg-emerald-50/50 dark:bg-emerald-900/10 p-3 border border-emerald-200 dark:border-emerald-900/40">
+                    <div>
+                        <label class="block text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">Target Quality Check (QE) <span class="text-red-500">*</span></label>
+                        <input type="date" name="qc_target_date" required class="qc-date-input mt-1 w-full text-xs border-emerald-200 dark:border-emerald-800 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">Target Management Check (MGM) <span class="text-red-500">*</span></label>
+                        <input type="date" name="mgm_target_date" required class="mgm-date-input mt-1 w-full text-xs border-emerald-200 dark:border-emerald-800 shadow-sm focus:border-emerald-500 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white">
+                    </div>
+                </div>
+            `;
+            scheduleContainer.classList.remove('hidden');
+            syncScheduleConstraints();
+        }
+
+        if (deliveryDateInput) {
+            deliveryDateInput.addEventListener('change', syncScheduleConstraints);
+        }
+        scheduleContainer.addEventListener('change', function(e) {
+            if (e.target && e.target.type === 'date') syncScheduleConstraints();
+        });
 
         function fetchProducts(query) {
             fetch("{{ route('api.data.products') }}", {
@@ -138,6 +233,7 @@
                                 document.getElementById('product_id_input').value = product.id;
                             }
                             searchResults.classList.add('hidden');
+                            renderSchedule(product.routings || []);
                         });
                         searchResults.appendChild(div);
                     });

@@ -54,6 +54,10 @@
                         <div class="w-6 h-6 bg-blue-100 dark:bg-blue-800 flex items-center justify-center shrink-0 font-bold text-xs text-blue-600 dark:text-blue-300">4</div>
                         <p class="text-xs leading-relaxed"><strong>Main Model</strong>: If a PO has multiple models, you can put <code>Y</code> (or model name) in the 11th column (Column K) to specify which Model should be the Main Model for that PO Event. If left empty, system will automatically use the model from the imported part.</p>
                     </div>
+                    <div class="flex gap-3">
+                        <div class="w-6 h-6 bg-emerald-100 dark:bg-emerald-800 flex items-center justify-center shrink-0 font-bold text-xs text-emerald-700 dark:text-emerald-300">5</div>
+                        <p class="text-xs leading-relaxed"><strong>Process, QE &amp; MGM Deadlines (Optional / Direct to Production)</strong>: Columns starting from Column L represent each Master Process, followed by <code>QE TARGET (YYYY-MM-DD)</code> and <code>MGM TARGET (YYYY-MM-DD)</code>. Fill in target dates (<code>YYYY-MM-DD</code>) only for the processes owned by that Part (leave other process columns blank). If a part has the same process more than once (e.g. <code>QE CHECK</code> twice), separate the dates with a comma in sequence order (e.g. <code>2026-12-02, 2026-12-05</code>). Date order must follow: <code>Process 1 &le; Process 2 &le; ... &le; QE &le; MGM &le; DELV DATE</code>. Parts with complete deadlines will go straight to <strong>Process Production</strong> without needing Setup Routing Production.</p>
+                    </div>
                 </div>
             </div>
 

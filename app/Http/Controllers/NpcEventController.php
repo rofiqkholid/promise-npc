@@ -174,13 +174,21 @@ class NpcEventController extends Controller
             ],
             'parts.*.part_name' => 'nullable|string',
             'parts.*.qty' => 'required|integer|min:1',
-            'parts.*.delivery_date' => 'required|date'
+            'parts.*.delivery_date' => 'required|date',
+            'parts.*.routing' => 'nullable|array',
+            'parts.*.routing.*.process_id' => 'nullable|integer',
+            'parts.*.routing.*.process_name' => 'required_with:parts.*.routing|string',
+            'parts.*.routing.*.department_id' => 'required_with:parts.*.routing|exists:npc_departments,id',
+            'parts.*.routing.*.target_completion_date' => 'required_with:parts.*.routing|date',
+            'parts.*.routing.*.sequence_order' => 'required_with:parts.*.routing|integer',
+            'parts.*.qc_target_date' => 'nullable|date',
+            'parts.*.mgm_target_date' => 'nullable|date',
         ], [
             'parts.*.part_no.exists' => 'One of the Part Numbers entered is invalid or not part of the Model.',
             'po_no.unique' => 'The combination of PO No, Delivery Group, and Category Event already exists.'
         ]);
 
-        // Validate Master Data completeness for all parts before creating Event
+        // Validate Master Data completeness & process schedules for all parts before creating Event
         foreach ($request->parts as $index => $partData) {
             $product = null;
             if (!empty($partData['product_id'])) {
@@ -196,6 +204,19 @@ class NpcEventController extends Controller
                 if (!empty($missing)) {
                     $rowNum = $index + 1;
                     return back()->withInput()->with('error', "Cannot create Event. Part Number '{$partData['part_no']}' (Row {$rowNum}) has incomplete Master Data. Please complete the following first: " . implode(', ', $missing));
+                }
+            }
+
+            if (!empty($partData['routing']) || !empty($partData['qc_target_date']) || !empty($partData['mgm_target_date'])) {
+                $scheduleError = \App\Services\PartRoutingService::validateSchedule(
+                    $partData['delivery_date'],
+                    $partData['routing'] ?? [],
+                    $partData['qc_target_date'] ?? null,
+                    $partData['mgm_target_date'] ?? null
+                );
+                if ($scheduleError) {
+                    $rowNum = $index + 1;
+                    return back()->withInput()->with('error', "Part Number '{$partData['part_no']}' (Row {$rowNum}): {$scheduleError}");
                 }
             }
         }
@@ -251,7 +272,14 @@ class NpcEventController extends Controller
                 'status' => 'PO_REGISTERED',
             ]);
 
-            // Processes will be configured during the Setup Routing phase natively
+            if (!empty($partData['routing']) && !empty($partData['qc_target_date']) && !empty($partData['mgm_target_date'])) {
+                \App\Services\PartRoutingService::applyScheduleToPart(
+                    $part,
+                    $partData['routing'],
+                    $partData['qc_target_date'],
+                    $partData['mgm_target_date']
+                );
+            }
 
 
         }
@@ -261,7 +289,13 @@ class NpcEventController extends Controller
 
     public function edit(\App\Models\NpcEvent $event)
     {
-        $event->load('customerCategory', 'parts.product');
+        $event->load([
+            'customerCategory',
+            'parts.product.masterRoutings.process.departments',
+            'parts.product.masterRoutings.department',
+            'parts.processes.process',
+            'parts.processes.department',
+        ]);
         $masterCustomerId = optional($event->customerCategory)->customer_id;
         $masterModelId = $event->model_id;
         
@@ -320,13 +354,21 @@ class NpcEventController extends Controller
             ],
             'parts.*.part_name' => 'nullable|string',
             'parts.*.qty' => 'required|integer|min:1',
-            'parts.*.delivery_date' => 'required|date'
+            'parts.*.delivery_date' => 'required|date',
+            'parts.*.routing' => 'nullable|array',
+            'parts.*.routing.*.process_id' => 'nullable|integer',
+            'parts.*.routing.*.process_name' => 'required_with:parts.*.routing|string',
+            'parts.*.routing.*.department_id' => 'required_with:parts.*.routing|exists:npc_departments,id',
+            'parts.*.routing.*.target_completion_date' => 'required_with:parts.*.routing|date',
+            'parts.*.routing.*.sequence_order' => 'required_with:parts.*.routing|integer',
+            'parts.*.qc_target_date' => 'nullable|date',
+            'parts.*.mgm_target_date' => 'nullable|date',
         ], [
             'parts.*.part_no.exists' => 'One of the Part Numbers entered is invalid or not part of the Model.',
             'po_no.unique' => 'The combination of PO No, Delivery Group, and Category Event already exists.'
         ]);
 
-        // Validate Master Data completeness for all parts before updating Event
+        // Validate Master Data completeness & process schedules for all parts before updating Event
         foreach ($request->parts as $index => $partData) {
             $product = null;
             if (!empty($partData['product_id'])) {
@@ -341,7 +383,28 @@ class NpcEventController extends Controller
                 $missing = $product->getMissingMasterData();
                 if (!empty($missing)) {
                     $rowNum = $index + 1;
-                    return back()->withInput()->with('error', "Cannot update Event. Part Number '{$partData['part_no']}' (Row {$rowNum}) has incomplete Master Data. Please complete the following first: " . implode(', ', $missing));
+                    $errMsg = "Cannot update Event. Part Number '{$partData['part_no']}' (Row {$rowNum}) has incomplete Master Data. Please complete the following first: " . implode(', ', $missing);
+                    if ($request->expectsJson()) {
+                        return response()->json(['errors' => ['parts' => [$errMsg]]], 422);
+                    }
+                    return back()->withInput()->with('error', $errMsg);
+                }
+            }
+
+            if (!empty($partData['routing']) || !empty($partData['qc_target_date']) || !empty($partData['mgm_target_date'])) {
+                $scheduleError = \App\Services\PartRoutingService::validateSchedule(
+                    $partData['delivery_date'],
+                    $partData['routing'] ?? [],
+                    $partData['qc_target_date'] ?? null,
+                    $partData['mgm_target_date'] ?? null
+                );
+                if ($scheduleError) {
+                    $rowNum = $index + 1;
+                    $errMsg = "Part Number '{$partData['part_no']}' (Row {$rowNum}): {$scheduleError}";
+                    if ($request->expectsJson()) {
+                        return response()->json(['errors' => ['routing' => [$errMsg]]], 422);
+                    }
+                    return back()->withInput()->with('error', $errMsg);
                 }
             }
         }
@@ -382,6 +445,14 @@ class NpcEventController extends Controller
                         'qty' => $partData['qty'],
                         'delivery_date' => $partData['delivery_date'],
                     ]);
+                    if ($part->status === 'PO_REGISTERED' && !empty($partData['routing']) && !empty($partData['qc_target_date']) && !empty($partData['mgm_target_date'])) {
+                        \App\Services\PartRoutingService::applyScheduleToPart(
+                            $part,
+                            $partData['routing'],
+                            $partData['qc_target_date'],
+                            $partData['mgm_target_date']
+                        );
+                    }
                     $existingPartIds[] = $part->id;
                 }
             } else {
@@ -394,6 +465,14 @@ class NpcEventController extends Controller
                     'delivery_date' => $partData['delivery_date'],
                     'status' => 'PO_REGISTERED',
                 ]);
+                if (!empty($partData['routing']) && !empty($partData['qc_target_date']) && !empty($partData['mgm_target_date'])) {
+                    \App\Services\PartRoutingService::applyScheduleToPart(
+                        $part,
+                        $partData['routing'],
+                        $partData['qc_target_date'],
+                        $partData['mgm_target_date']
+                    );
+                }
                 $existingPartIds[] = $part->id;
             }
         }
@@ -432,12 +511,43 @@ class NpcEventController extends Controller
             $worksheet = $spreadsheet->getActiveSheet();
             $rows = $worksheet->toArray();
             
-            // Skip Header
-            $headers = array_shift($rows);
+            // Skip Header & map dynamic process / QE / MGM columns
+            $headers = array_shift($rows) ?? [];
+            $processesByName = \App\Models\NpcProcess::all()->keyBy(function ($proc) {
+                return strtolower(trim($proc->process_name));
+            });
+
+            $processColumns = []; // [colIndex => NpcProcess]
+            $qcColIndex = null;
+            $mgmColIndex = null;
+
+            foreach ($headers as $colIndex => $headerVal) {
+                if ($colIndex < 11) {
+                    continue;
+                }
+                $normalized = strtolower(trim((string) $headerVal));
+                $normalized = preg_replace('/\s*\(yyyy-mm-dd\)\s*$/i', '', $normalized);
+                $normalized = preg_replace('/\s*#\d+\s*$/', '', $normalized);
+                $normalized = preg_replace('/^target\s+/i', '', $normalized);
+                $normalized = trim($normalized);
+
+                if (empty($normalized)) {
+                    continue;
+                }
+
+                if (in_array($normalized, ['qe', 'qc', 'qe target', 'qc target', 'qe target date', 'qc target date', 'quality check (qe)'], true)) {
+                    $qcColIndex = $colIndex;
+                } elseif (in_array($normalized, ['mgm', 'mgm target', 'mgm target date', 'management check (mgm)'], true)) {
+                    $mgmColIndex = $colIndex;
+                } elseif (isset($processesByName[$normalized])) {
+                    $processColumns[$colIndex] = $processesByName[$normalized];
+                }
+            }
 
             \Illuminate\Support\Facades\DB::beginTransaction();
 
             $importedCount = 0;
+            $routedCount = 0;
             $eventsCreated = []; // Untuk melacak event yang sudah dibuat agar tidak duplikat dlm satu proses
             $rowErrors = [];
 
@@ -488,7 +598,12 @@ class NpcEventController extends Controller
                 }
 
                 // Cari product, prioritaskan model name jika diisi
-                $productQuery = \App\Models\Product::with(['docPackage', 'vehicleModel'])->where('part_no', $partNo);
+                $productQuery = \App\Models\Product::with([
+                    'docPackage',
+                    'vehicleModel',
+                    'masterRoutings.process.departments',
+                    'masterRoutings.department',
+                ])->where('part_no', $partNo);
                 if (!empty($modelName)) {
                     $productQuery->whereHas('vehicleModel', function($q) use ($modelName) {
                         $q->where('name', $modelName);
@@ -514,17 +629,90 @@ class NpcEventController extends Controller
                     || (!empty($rawMainModel) && $product->vehicleModel && strcasecmp($rawMainModel, $product->vehicleModel->name) === 0);
 
                 // Parse Delivery Date first
-                $deliveryDate = null;
-                if (!empty($deliveryDateRaw)) {
-                    try {
-                        if (is_numeric($deliveryDateRaw)) {
-                            $deliveryDate = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($deliveryDateRaw)->format('Y-m-d');
-                        } else {
-                            $deliveryDate = Carbon::parse($deliveryDateRaw)->format('Y-m-d');
+                $deliveryDate = $this->parseExcelDate($deliveryDateRaw);
+                if ($deliveryDate === false) {
+                    $rowErrors[] = "Row {$actualRowNumber}: Invalid DELV DATE format.";
+                    continue;
+                }
+                if (empty($deliveryDate)) {
+                    $deliveryDate = now()->format('Y-m-d');
+                }
+
+                // Parse optional Process, QE, and MGM target dates from dynamic columns
+                $datesByProcessId = [];
+                $hasAnyScheduleInput = false;
+                $dateParseFailed = false;
+
+                foreach ($processColumns as $colIndex => $procModel) {
+                    $rawVal = $row[$colIndex] ?? null;
+                    if ($rawVal !== null && trim((string) $rawVal) !== '') {
+                        $hasAnyScheduleInput = true;
+                        $rawStr = trim((string) $rawVal);
+
+                        // Support comma or semicolon separated dates for repeated processes (e.g. "2026-12-02, 2026-12-05")
+                        $parts = (!is_numeric($rawVal) && preg_match('/[,;]/', $rawStr))
+                            ? preg_split('/\s*[,;]\s*/', $rawStr, -1, PREG_SPLIT_NO_EMPTY)
+                            : [$rawVal];
+
+                        foreach ($parts as $datePart) {
+                            $parsed = $this->parseExcelDate($datePart);
+                            if ($parsed === false) {
+                                $rowErrors[] = "Row {$actualRowNumber}: Invalid date format in column '{$procModel->process_name}'.";
+                                $dateParseFailed = true;
+                                break 2;
+                            }
+                            if ($parsed !== null) {
+                                $datesByProcessId[$procModel->id][] = $parsed;
+                            }
                         }
-                    } catch (Exception $e) {
-                        $deliveryDate = now()->format('Y-m-d');
                     }
+                }
+                if ($dateParseFailed) {
+                    continue;
+                }
+
+                $qcTargetDate = null;
+                if ($qcColIndex !== null && isset($row[$qcColIndex]) && trim((string) $row[$qcColIndex]) !== '') {
+                    $hasAnyScheduleInput = true;
+                    $qcTargetDate = $this->parseExcelDate($row[$qcColIndex]);
+                    if ($qcTargetDate === false) {
+                        $rowErrors[] = "Row {$actualRowNumber}: Invalid date format in QE TARGET column.";
+                        continue;
+                    }
+                }
+
+                $mgmTargetDate = null;
+                if ($mgmColIndex !== null && isset($row[$mgmColIndex]) && trim((string) $row[$mgmColIndex]) !== '') {
+                    $hasAnyScheduleInput = true;
+                    $mgmTargetDate = $this->parseExcelDate($row[$mgmColIndex]);
+                    if ($mgmTargetDate === false) {
+                        $rowErrors[] = "Row {$actualRowNumber}: Invalid date format in MGM TARGET column.";
+                        continue;
+                    }
+                }
+
+                $builtRouting = null;
+                if ($hasAnyScheduleInput) {
+                    $built = \App\Services\PartRoutingService::buildRoutingFromProduct($product, $datesByProcessId);
+                    if (!empty($built['missing_departments'])) {
+                        $rowErrors[] = "Row {$actualRowNumber}: Part '{$partNo}' has no default department configured for process(es): " . implode(', ', $built['missing_departments']) . '.';
+                        continue;
+                    }
+                    if (!empty($built['missing_processes'])) {
+                        $rowErrors[] = "Row {$actualRowNumber}: Part '{$partNo}' is missing target date for its process(es): " . implode(', ', $built['missing_processes']) . '.';
+                        continue;
+                    }
+                    $scheduleError = \App\Services\PartRoutingService::validateSchedule(
+                        $deliveryDate,
+                        $built['routing'],
+                        $qcTargetDate,
+                        $mgmTargetDate
+                    );
+                    if ($scheduleError) {
+                        $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): {$scheduleError}";
+                        continue;
+                    }
+                    $builtRouting = $built['routing'];
                 }
 
                 // 2. Find/Create Event (Batching by PO, Category, Group, and Delivery To)
@@ -608,6 +796,16 @@ class NpcEventController extends Controller
                     'delivery_date' => $deliveryDate,
                     'status' => 'PO_REGISTERED',
                 ]);
+
+                if ($builtRouting !== null) {
+                    \App\Services\PartRoutingService::applyScheduleToPart(
+                        $part,
+                        $builtRouting,
+                        $qcTargetDate,
+                        $mgmTargetDate
+                    );
+                    $routedCount++;
+                }
                 
                 $importedCount++;
             }
@@ -629,7 +827,8 @@ class NpcEventController extends Controller
 
             \Illuminate\Support\Facades\DB::commit();
             $eventCount = count($eventsCreated);
-            return redirect()->route('events.index')->with('success', "Success! $eventCount PO(s) processed and $importedCount Part(s) imported from Excel.");
+            $routedMsg = $routedCount > 0 ? " ($routedCount part(s) with process schedules sent straight to Production)" : '';
+            return redirect()->route('events.index')->with('success', "Success! $eventCount PO(s) processed and $importedCount Part(s) imported from Excel.{$routedMsg}");
 
         } catch (Exception $e) {
             \Illuminate\Support\Facades\DB::rollBack();
@@ -643,34 +842,42 @@ class NpcEventController extends Controller
             $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
             $sheet = $spreadsheet->getActiveSheet();
             
-            // Set Headers
-            $headers = [
+            // Base Headers (A-K)
+            $baseHeaders = [
                 'PO NO', 'CUSTOMER CODE', 'MODEL NAME', 'EVENT CATEGORY', 'DELIVERY GROUP', 'DELIVERY TO',
                 'DELV DATE (YYYY-MM-DD)', 'PART NO', 'PART NAME', 'QTY', 'MAIN MODEL (Y)'
             ];
+
+            // Dynamic Process Headers from Master Processes
+            $processes = \App\Models\NpcProcess::orderBy('id')->get();
+            $processHeaders = [];
+            foreach ($processes as $proc) {
+                $processHeaders[] = strtoupper($proc->process_name) . ' (YYYY-MM-DD)';
+            }
+
+            $qualityHeaders = ['QE TARGET (YYYY-MM-DD)', 'MGM TARGET (YYYY-MM-DD)'];
+
+            $headers = array_merge($baseHeaders, $processHeaders, $qualityHeaders);
+            $baseCount = count($baseHeaders);
+            $processEndIndex = $baseCount + count($processHeaders);
+
             foreach ($headers as $index => $header) {
-                $column = chr(65 + $index);
-                if ($index >= 26) {
-                    // Handle columns after Z if needed, but here only 10 columns
+                $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1);
+                $cell = $column . '1';
+                $sheet->setCellValue($cell, $header);
+                $sheet->getStyle($cell)->getFont()->setBold(true);
+
+                if ($index >= $baseCount && $index < $processEndIndex) {
+                    $sheet->getStyle($cell)->getFill()
+                        ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                        ->getStartColor()->setARGB('FFE0E7FF'); // Light indigo for process deadlines
+                } elseif ($index >= $processEndIndex) {
+                    $sheet->getStyle($cell)->getFill()
+                        ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                        ->getStartColor()->setARGB('FFD1FAE5'); // Light emerald for QE & MGM
                 }
-                $sheet->setCellValue($column . '1', $header);
-                $sheet->getStyle($column . '1')->getFont()->setBold(true);
-            }
-            
-            // Add Sample Data
-            $sampleData = [
-            ];
-            
-            foreach ($sampleData as $rowIndex => $rowData) {
-                foreach ($rowData as $columnIndex => $value) {
-                    $column = chr(65 + $columnIndex);
-                    $sheet->setCellValue($column . ($rowIndex + 2), $value);
-                }
-            }
-            
-            // Auto size columns
-            foreach (range('A', 'K') as $columnID) {
-                $sheet->getColumnDimension($columnID)->setAutoSize(true);
+
+                $sheet->getColumnDimension($column)->setAutoSize(true);
             }
             
             $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
@@ -683,6 +890,26 @@ class NpcEventController extends Controller
             
         } catch (Exception $e) {
             return back()->with('error', 'Failed generating template: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Parse an Excel cell date value (serial number or string).
+     * Returns Y-m-d string, null if empty, or false if invalid.
+     */
+    private function parseExcelDate($raw)
+    {
+        if ($raw === null || trim((string) $raw) === '') {
+            return null;
+        }
+
+        try {
+            if (is_numeric($raw)) {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($raw)->format('Y-m-d');
+            }
+            return Carbon::parse(trim((string) $raw))->format('Y-m-d');
+        } catch (Exception $e) {
+            return false;
         }
     }
 }
