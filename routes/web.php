@@ -175,21 +175,36 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/checksheet-approvals/{checksheet}', [\App\Http\Controllers\NpcChecksheetApprovalController::class, 'show'])->name('checksheet-approvals.show');
         Route::post('/checksheet-approvals/{checksheet}', [\App\Http\Controllers\NpcChecksheetApprovalController::class, 'store'])->name('checksheet-approvals.store');
     });
-});
 
-// Fallback route to serve storage files directly for environments where symlink is broken or restricted
-Route::get('file/storage/{path}', function ($path) {
-    $possiblePaths = [
-        storage_path('app/public/' . $path),
-        storage_path('app/private/public/' . $path),
-        storage_path('app/public/public/' . $path),
-    ];
-
-    foreach ($possiblePaths as $fullPath) {
-        if (file_exists($fullPath)) {
-            return response()->file($fullPath);
+    // Fallback route to serve storage files directly for environments where symlink is broken or restricted
+    Route::get('file/storage/{path}', function (string $path) {
+        $relativePath = ltrim(str_replace('\\', '/', $path), '/');
+        if ($relativePath === '' || str_contains($relativePath, "\0") || str_contains($relativePath, '..')) {
+            abort(404);
         }
-    }
 
-    abort(404);
-})->where('path', '.*');
+        $baseDirectories = [
+            storage_path('app/public'),
+            storage_path('app/private/public'),
+            storage_path('app/public/public'),
+        ];
+
+        foreach ($baseDirectories as $baseDir) {
+            $realBase = realpath($baseDir);
+            if ($realBase === false) {
+                continue;
+            }
+
+            $realFile = realpath($realBase . DIRECTORY_SEPARATOR . $relativePath);
+            if (
+                $realFile !== false
+                && str_starts_with($realFile, $realBase . DIRECTORY_SEPARATOR)
+                && is_file($realFile)
+            ) {
+                return response()->file($realFile);
+            }
+        }
+
+        abort(404);
+    })->where('path', '.*');
+});

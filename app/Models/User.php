@@ -105,28 +105,33 @@ class User extends Authenticatable
             ->withPivotValue('scope_id', 'app_npc');
     }
 
-    public function getAllAccessibleMenus()
+    protected ?\Illuminate\Support\Collection $accessibleMenusCache = null;
+
+    public function getAllAccessibleMenus(bool $forceRefresh = false)
     {
-        // 1. Get all roles the user has
-        $roleIds = $this->roles()->pluck('roles.id')->toArray();
+        if (!$forceRefresh && $this->accessibleMenusCache !== null) {
+            return $this->accessibleMenusCache;
+        }
+
+        // 1. Get all roles the user has (reuse loaded relation to avoid duplicate query)
+        $roleIds = $this->roles->pluck('id')->toArray();
 
         // 2. Query role_scope_permissions
-        $rolePermissions = \Illuminate\Support\Facades\DB::table('role_scope_permissions')
-            ->join('permissions', 'role_scope_permissions.permission_id', '=', 'permissions.id')
-            ->whereIn('role_id', $roleIds)
-            ->where('role_scope_permissions.scope_id', 'app_npc')
-            ->get(['menu_id', 'permission_name']);
-
-        // 3. Query user_scope_permissions if exists
-        $userPermissions = collect();
-        if (\Illuminate\Support\Facades\Schema::hasTable('user_scope_permissions')) {
-            $userPermissions = \Illuminate\Support\Facades\DB::table('user_scope_permissions')
-                ->join('permissions', 'user_scope_permissions.permission_id', '=', 'permissions.id')
-                ->where('user_id', $this->id)
-                ->where('user_scope_permissions.scope_id', 'app_npc')
-                ->where('access_type', 'ALLOW')
+        $rolePermissions = empty($roleIds)
+            ? collect()
+            : \Illuminate\Support\Facades\DB::table('role_scope_permissions')
+                ->join('permissions', 'role_scope_permissions.permission_id', '=', 'permissions.id')
+                ->whereIn('role_id', $roleIds)
+                ->where('role_scope_permissions.scope_id', 'app_npc')
                 ->get(['menu_id', 'permission_name']);
-        }
+
+        // 3. Query user_scope_permissions
+        $userPermissions = \Illuminate\Support\Facades\DB::table('user_scope_permissions')
+            ->join('permissions', 'user_scope_permissions.permission_id', '=', 'permissions.id')
+            ->where('user_id', $this->id)
+            ->where('user_scope_permissions.scope_id', 'app_npc')
+            ->where('access_type', 'ALLOW')
+            ->get(['menu_id', 'permission_name']);
 
         // 4. Combine permissions by menu_id
         $menuPerms = [];
@@ -139,7 +144,7 @@ class User extends Authenticatable
 
         // 5. Fetch all related Menus
         if (empty($menuPerms)) {
-            return collect();
+            return $this->accessibleMenusCache = collect();
         }
 
         $menus = \App\Models\NpcMenu::whereIn('id', array_keys($menuPerms))
@@ -148,7 +153,7 @@ class User extends Authenticatable
             ->get();
 
         // 6. Map the permissions into the combined_pivot for backwards compatibility
-        return $menus->map(function ($menu) use ($menuPerms) {
+        return $this->accessibleMenusCache = $menus->map(function ($menu) use ($menuPerms) {
             $combinedPivot = new \stdClass();
             $perms = $menuPerms[$menu->id] ?? [];
             $combinedPivot->permissions = $perms;
