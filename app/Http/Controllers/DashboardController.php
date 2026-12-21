@@ -40,42 +40,30 @@ class DashboardController extends Controller
 
         $noFilters = function($q) {};
 
-        // 1. Top Level Metrics (KPI Cards)
-        $totalPOQuery = NpcEvent::where($noFilters);
-        $totalPOList = $totalPOQuery->select('id', 'po_no', 'customer_category_id', 'delivery_group_id')->with(['customerCategory', 'deliveryGroup'])->get();
-        $totalPO = $totalPOList->count();
+        // 1. Top Level Metrics (KPI Cards) — count only; detail lists are lazy-loaded on click
+        $totalPO = NpcEvent::count();
 
-        $poOnHandList = NpcEvent::with(['customerCategory', 'deliveryGroup', 'parts.product.vehicleModel'])->where($noFilters)->where(function($q) {
+        $poOnHandQuery = NpcEvent::where(function ($q) {
             $q->whereDoesntHave('parts')
-              ->orWhereHas('parts', function($q2) {
+              ->orWhereHas('parts', function ($q2) {
                   $q2->whereNotIn('status', ['CLOSED', 'OUTSTANDING']);
               });
-        })->select('id', 'po_no', 'customer_category_id', 'delivery_group_id')->get();
-        $poOnHand = $poOnHandList->count();
+        });
+        $poOnHand = (clone $poOnHandQuery)->count();
 
-        $poCompleteList = NpcEvent::with(['customerCategory', 'deliveryGroup'])->where($noFilters)->whereHas('parts')->whereDoesntHave('parts', function($q) {
+        $poComplete = NpcEvent::whereHas('parts')->whereDoesntHave('parts', function ($q) {
             $q->whereNotIn('status', ['CLOSED', 'OUTSTANDING']);
-        })->select('id', 'po_no', 'customer_category_id', 'delivery_group_id')->get();
-        $poComplete = $poCompleteList->count();
+        })->count();
 
+        $stock = NpcPart::where('status', 'FINISHED')
+            ->whereHas('event')
+            ->distinct('npc_event_id')
+            ->count('npc_event_id');
 
-
-        $stockQuery = NpcPart::where('status', 'FINISHED')->whereHas('event', $noFilters);
-        $stockList = $stockQuery->with(['event' => function($q) {
-            $q->select('id', 'po_no', 'customer_category_id', 'delivery_group_id')->with(['customerCategory', 'deliveryGroup']);
-        }, 'product' => function($q) {
-            $q->select('id', 'part_no');
-        }])->select('id', 'npc_event_id', 'product_id')->get()->unique('npc_event_id')->values();
-        $stock = $stockList->count();
-
-        // Active Models (Total Active Projects)
-        $activeModelsList = NpcEvent::with('vehicleModel')->where($noFilters)->where(function($q) {
-            $q->whereDoesntHave('parts')
-              ->orWhereHas('parts', function($q2) {
-                  $q2->whereNotIn('status', ['CLOSED', 'OUTSTANDING']);
-              });
-        })->get()->pluck('vehicleModel')->filter()->unique('name')->sortBy('name')->values();
-        $activeModelsCount = $activeModelsList->count();
+        $activeModelsCount = VehicleModel::whereIn(
+            'id',
+            (clone $poOnHandQuery)->whereNotNull('model_id')->select('model_id')
+        )->distinct()->count('name');
 
         $metrics = [
             'total_po' => $totalPO,
@@ -83,11 +71,6 @@ class DashboardController extends Controller
             'po_complete' => $poComplete,
             'stock' => $stock,
             'active_models' => $activeModelsCount,
-            'total_po_list' => $totalPOList,
-            'po_on_hand_list' => $poOnHandList,
-            'po_complete_list' => $poCompleteList,
-            'stock_list' => $stockList,
-            'active_models_list' => $activeModelsList,
         ];
 
         // 2. Nearest Events (Draft POs)
@@ -702,6 +685,86 @@ class DashboardController extends Controller
         }
 
         return $lines;
+    }
+
+    /**
+     * Lazy-load paginated KPI popover detail items on demand.
+     */
+    public function kpiDetails(Request $request, string $type)
+    {
+        $perPage = max(5, min(50, (int) $request->input('per_page', 10)));
+
+        $poOnHandFilter = function ($q) {
+            $q->whereDoesntHave('parts')
+              ->orWhereHas('parts', function ($q2) {
+                  $q2->whereNotIn('status', ['CLOSED', 'OUTSTANDING']);
+              });
+        };
+
+        $formatPoItem = fn ($item) => [
+            'title' => $item->po_no ?? '-',
+            'subtitle' => (optional($item->customerCategory)->name ?? '-') . ' - ' . (optional($item->deliveryGroup)->name ?? '-'),
+        ];
+
+        $paginator = match ($type) {
+            'active_models' => VehicleModel::whereIn(
+                'id',
+                NpcEvent::where($poOnHandFilter)->whereNotNull('model_id')->select('model_id')
+            )
+                ->select('name')
+                ->distinct()
+                ->orderBy('name')
+                ->paginate($perPage),
+
+            'total_po' => NpcEvent::select('id', 'po_no', 'customer_category_id', 'delivery_group_id')
+                ->with(['customerCategory:id,name', 'deliveryGroup:id,name'])
+                ->orderByDesc('id')
+                ->paginate($perPage),
+
+            'po_on_hand' => NpcEvent::where($poOnHandFilter)
+                ->select('id', 'po_no', 'customer_category_id', 'delivery_group_id')
+                ->with(['customerCategory:id,name', 'deliveryGroup:id,name'])
+                ->orderByDesc('id')
+                ->paginate($perPage),
+
+            'po_complete' => NpcEvent::whereHas('parts')
+                ->whereDoesntHave('parts', function ($q) {
+                    $q->whereNotIn('status', ['CLOSED', 'OUTSTANDING']);
+                })
+                ->select('id', 'po_no', 'customer_category_id', 'delivery_group_id')
+                ->with(['customerCategory:id,name', 'deliveryGroup:id,name'])
+                ->orderByDesc('id')
+                ->paginate($perPage),
+
+            'stock' => NpcEvent::whereHas('parts', function ($q) {
+                    $q->where('status', 'FINISHED');
+                })
+                ->select('id', 'po_no', 'customer_category_id', 'delivery_group_id')
+                ->with(['customerCategory:id,name', 'deliveryGroup:id,name'])
+                ->orderByDesc('id')
+                ->paginate($perPage),
+
+            default => abort(404),
+        };
+
+        $items = $type === 'active_models'
+            ? $paginator->getCollection()->map(fn ($model) => [
+                'title' => $model->name ?? '-',
+                'subtitle' => null,
+            ])->values()
+            : $paginator->getCollection()->map($formatPoItem)->values();
+
+        return response()->json([
+            'items' => $items,
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
+        ]);
     }
 
     /**

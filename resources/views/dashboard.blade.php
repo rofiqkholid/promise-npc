@@ -63,188 +63,119 @@
 <div class="flex flex-col gap-3 sm:gap-4 min-h-0 xl:h-[calc(100vh-10rem)] xl:overflow-hidden">
 
     <!-- KPI Cards (Row 1) -->
-    <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4 flex-none">
-        <!-- Total Active Projects -->
-        <div class="relative dash-animate d-0" x-data="{ open: false }" @click.outside="open = false">
-            <div @click="open = !open" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm flex justify-between items-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors h-full">
-                <div class="min-w-0 pr-2">
-                    <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 truncate">Total Active Projects</p>
-                    <h3 class="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white leading-none">{{ $metrics['active_models'] }}</h3>
-                </div>
-                <div class="w-8 h-8 sm:w-10 sm:h-10 shrink-0 bg-teal-50 dark:bg-teal-900/30 flex items-center justify-center text-teal-600 dark:text-teal-400 text-base sm:text-lg">
-                    <i class="fa-solid fa-car"></i>
-                </div>
-            </div>
-            <!-- Popover -->
-            <div x-show="open" x-transition.opacity class="absolute top-full left-0 mt-1 w-full max-h-56 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg z-50 px-2 pb-2 custom-scrollbar" style="display: none;">
-                @if(count($metrics['active_models_list'] ?? []) > 0)
-                    <div class="w-full text-left text-xs">
-                        <div class="sticky top-0 bg-white dark:bg-slate-800 z-20 flex text-slate-500 font-bold border-b border-slate-200 dark:border-slate-700 pt-2 pb-1 px-1">
-                            <div class="w-8">No</div>
-                            <div class="flex-1">Model</div>
-                        </div>
-                        <div class="flex flex-col">
-                            @foreach($metrics['active_models_list'] ?? [] as $idx => $item)
-                            <div class="flex items-center border-b border-slate-100 dark:border-slate-700/50 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 py-1.5 px-1">
-                                <div class="w-8 text-slate-500">{{ $idx + 1 }}</div>
-                                <div class="flex-1 font-medium text-slate-800 dark:text-slate-200">{{ $item->name ?? '-' }}</div>
-                            </div>
-                            @endforeach
-                        </div>
-                    </div>
-                @else
-                    <p class="text-xs text-center text-slate-500 py-2">No data</p>
-                @endif
-            </div>
-        </div>
+    @php
+        $kpiCards = [
+            [
+                'type' => 'active_models',
+                'wrapperClass' => 'relative dash-animate d-0',
+                'label' => 'Total Active Projects',
+                'count' => $metrics['active_models'],
+                'iconBg' => 'bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400',
+                'icon' => 'fa-solid fa-car',
+                'colHeader' => 'Model',
+            ],
+            [
+                'type' => 'total_po',
+                'wrapperClass' => 'relative dash-animate d-1',
+                'label' => 'PO On Hand',
+                'count' => $metrics['total_po'],
+                'iconBg' => 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
+                'icon' => 'fa-solid fa-file-invoice',
+                'colHeader' => 'PO No.',
+            ],
+            [
+                'type' => 'po_on_hand',
+                'wrapperClass' => 'relative dash-animate d-2',
+                'label' => 'PO Active',
+                'count' => $metrics['po_on_hand'],
+                'iconBg' => 'bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
+                'icon' => 'fa-solid fa-clipboard-list',
+                'colHeader' => 'PO No.',
+            ],
+            [
+                'type' => 'po_complete',
+                'wrapperClass' => 'relative dash-animate d-3',
+                'label' => 'PO Complete',
+                'count' => $metrics['po_complete'],
+                'iconBg' => 'bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400',
+                'icon' => 'fa-solid fa-file-circle-check',
+                'colHeader' => 'PO No.',
+            ],
+            [
+                'type' => 'stock',
+                'wrapperClass' => 'relative col-span-2 sm:col-span-1 xl:col-span-1 dash-animate d-4',
+                'label' => 'Remain PO',
+                'count' => $metrics['stock'],
+                'iconBg' => 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400',
+                'icon' => 'fa-solid fa-boxes-stacked',
+                'colHeader' => 'PO No.',
+            ],
+        ];
+    @endphp
 
-        <!-- Total PO -->
-        <div class="relative dash-animate d-1" x-data="{ open: false }" @click.outside="open = false">
-            <div @click="open = !open" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm flex justify-between items-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors h-full">
+    <div class="relative z-30 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4 flex-none">
+        @foreach($kpiCards as $card)
+        <div class="{{ $card['wrapperClass'] }}" :class="{ 'z-40': open }" x-data="kpiPopover('{{ route('dashboard.kpi-details', ['type' => $card['type']]) }}')" @click.outside="open = false">
+            <div @click="toggle()" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm flex justify-between items-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors h-full">
                 <div class="min-w-0 pr-2">
-                    <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 truncate">PO On Hand</p>
-                    <h3 class="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white leading-none">{{ $metrics['total_po'] }}</h3>
+                    <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 truncate">{{ $card['label'] }}</p>
+                    <h3 class="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white leading-none">{{ $card['count'] }}</h3>
                 </div>
-                <div class="w-8 h-8 sm:w-10 sm:h-10 shrink-0 bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center text-blue-600 dark:text-blue-400 text-base sm:text-lg">
-                    <i class="fa-solid fa-file-invoice"></i>
+                <div class="w-8 h-8 sm:w-10 sm:h-10 shrink-0 {{ $card['iconBg'] }} flex items-center justify-center text-base sm:text-lg">
+                    <i class="{{ $card['icon'] }}"></i>
                 </div>
             </div>
-            <!-- Popover -->
+            <!-- Popover (Lazy-loaded on click) -->
             <div x-show="open" x-transition.opacity class="absolute top-full left-0 mt-1 w-full max-h-56 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg z-50 px-2 pb-2 custom-scrollbar" style="display: none;">
-                @if(count($metrics['total_po_list'] ?? []) > 0)
+                <template x-if="loading">
+                    <div class="py-3 text-center text-xs text-slate-500">
+                        <i class="fa-solid fa-spinner fa-spin mr-1"></i> Loading...
+                    </div>
+                </template>
+                <template x-if="!loading && error">
+                    <p class="text-xs text-center text-rose-500 py-2" x-text="error"></p>
+                </template>
+                <template x-if="!loading && !error && items.length > 0">
                     <div class="w-full text-left text-xs">
                         <div class="sticky top-0 bg-white dark:bg-slate-800 z-20 flex text-slate-500 font-bold border-b border-slate-200 dark:border-slate-700 pt-2 pb-1 px-1">
                             <div class="w-8">No</div>
-                            <div class="flex-1">PO No.</div>
+                            <div class="flex-1">{{ $card['colHeader'] }}</div>
                         </div>
                         <div class="flex flex-col">
-                            @foreach($metrics['total_po_list'] ?? [] as $idx => $item)
-                            <div class="flex items-center border-b border-slate-100 dark:border-slate-700/50 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 py-1.5 px-1">
-                                <div class="w-8 text-slate-500">{{ $idx + 1 }}</div>
-                                <div class="flex-1">
-                                    <div class="font-medium text-slate-800 dark:text-slate-200">{{ $item->po_no ?? '-' }}</div>
-                                    <div class="text-[10px] text-slate-500 font-normal leading-tight">{{ optional($item->customerCategory)->name ?? '-' }} - {{ optional($item->deliveryGroup)->name ?? '-' }}</div>
+                            <template x-for="(item, idx) in items" :key="idx">
+                                <div class="flex items-center border-b border-slate-100 dark:border-slate-700/50 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 py-1.5 px-1">
+                                    <div class="w-8 text-slate-500" x-text="from + idx"></div>
+                                    <div class="flex-1 min-w-0">
+                                        <div class="font-medium text-slate-800 dark:text-slate-200 truncate" x-text="item.title"></div>
+                                        <template x-if="item.subtitle">
+                                            <div class="text-[10px] text-slate-500 font-normal leading-tight truncate" x-text="item.subtitle"></div>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                        <template x-if="lastPage > 1">
+                            <div class="sticky bottom-0 bg-white dark:bg-slate-800 z-20 flex items-center justify-between border-t border-slate-200 dark:border-slate-700 pt-1.5 pb-0.5 px-1 text-[10px] text-slate-500">
+                                <span x-text="from + '-' + to + ' / ' + total"></span>
+                                <div class="flex items-center gap-1">
+                                    <button type="button" @click.stop="prevPage()" :disabled="page <= 1" :class="page <= 1 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'" class="px-1.5 py-0.5 border border-slate-200 dark:border-slate-600 rounded">
+                                        <i class="fa-solid fa-chevron-left"></i>
+                                    </button>
+                                    <span class="px-1 font-semibold text-slate-700 dark:text-slate-200" x-text="page + '/' + lastPage"></span>
+                                    <button type="button" @click.stop="nextPage()" :disabled="page >= lastPage" :class="page >= lastPage ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'" class="px-1.5 py-0.5 border border-slate-200 dark:border-slate-600 rounded">
+                                        <i class="fa-solid fa-chevron-right"></i>
+                                    </button>
                                 </div>
                             </div>
-                            @endforeach
-                        </div>
+                        </template>
                     </div>
-                @else
+                </template>
+                <template x-if="!loading && !error && loaded && items.length === 0">
                     <p class="text-xs text-center text-slate-500 py-2">No data</p>
-                @endif
+                </template>
             </div>
         </div>
-
-        <!-- PO on hand -->
-        <div class="relative dash-animate d-2" x-data="{ open: false }" @click.outside="open = false">
-            <div @click="open = !open" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm flex justify-between items-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors h-full">
-                <div class="min-w-0 pr-2">
-                    <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 truncate">PO Active</p>
-                    <h3 class="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white leading-none">{{ $metrics['po_on_hand'] }}</h3>
-                </div>
-                <div class="w-8 h-8 sm:w-10 sm:h-10 shrink-0 bg-amber-50 dark:bg-amber-900/30 flex items-center justify-center text-amber-600 dark:text-amber-400 text-base sm:text-lg">
-                    <i class="fa-solid fa-clipboard-list"></i>
-                </div>
-            </div>
-            <!-- Popover -->
-            <div x-show="open" x-transition.opacity class="absolute top-full left-0 mt-1 w-full max-h-56 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg z-50 px-2 pb-2 custom-scrollbar" style="display: none;">
-                @if(count($metrics['po_on_hand_list'] ?? []) > 0)
-                    <div class="w-full text-left text-xs">
-                        <div class="sticky top-0 bg-white dark:bg-slate-800 z-20 flex text-slate-500 font-bold border-b border-slate-200 dark:border-slate-700 pt-2 pb-1 px-1">
-                            <div class="w-8">No</div>
-                            <div class="flex-1">PO No.</div>
-                        </div>
-                        <div class="flex flex-col">
-                            @foreach($metrics['po_on_hand_list'] ?? [] as $idx => $item)
-                            <div class="flex items-center border-b border-slate-100 dark:border-slate-700/50 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 py-1.5 px-1">
-                                <div class="w-8 text-slate-500">{{ $idx + 1 }}</div>
-                                <div class="flex-1">
-                                    <div class="font-medium text-slate-800 dark:text-slate-200">{{ $item->po_no ?? '-' }}</div>
-                                    <div class="text-[10px] text-slate-500 font-normal leading-tight">{{ optional($item->customerCategory)->name ?? '-' }} - {{ optional($item->deliveryGroup)->name ?? '-' }}</div>
-                                </div>
-                            </div>
-                            @endforeach
-                        </div>
-                    </div>
-                @else
-                    <p class="text-xs text-center text-slate-500 py-2">No data</p>
-                @endif
-            </div>
-        </div>
-
-        <!-- PO Complete -->
-        <div class="relative dash-animate d-3" x-data="{ open: false }" @click.outside="open = false">
-            <div @click="open = !open" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm flex justify-between items-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors h-full">
-                <div class="min-w-0 pr-2">
-                    <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 truncate">PO Complete</p>
-                    <h3 class="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white leading-none">{{ $metrics['po_complete'] }}</h3>
-                </div>
-                <div class="w-8 h-8 sm:w-10 sm:h-10 shrink-0 bg-purple-50 dark:bg-purple-900/30 flex items-center justify-center text-purple-600 dark:text-purple-400 text-base sm:text-lg">
-                    <i class="fa-solid fa-file-circle-check"></i>
-                </div>
-            </div>
-            <!-- Popover -->
-            <div x-show="open" x-transition.opacity class="absolute top-full left-0 mt-1 w-full max-h-56 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg z-50 px-2 pb-2 custom-scrollbar" style="display: none;">
-                @if(count($metrics['po_complete_list'] ?? []) > 0)
-                    <div class="w-full text-left text-xs">
-                        <div class="sticky top-0 bg-white dark:bg-slate-800 z-20 flex text-slate-500 font-bold border-b border-slate-200 dark:border-slate-700 pt-2 pb-1 px-1">
-                            <div class="w-8">No</div>
-                            <div class="flex-1">PO No.</div>
-                        </div>
-                        <div class="flex flex-col">
-                            @foreach($metrics['po_complete_list'] ?? [] as $idx => $item)
-                            <div class="flex items-center border-b border-slate-100 dark:border-slate-700/50 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 py-1.5 px-1">
-                                <div class="w-8 text-slate-500">{{ $idx + 1 }}</div>
-                                <div class="flex-1">
-                                    <div class="font-medium text-slate-800 dark:text-slate-200">{{ $item->po_no ?? '-' }}</div>
-                                    <div class="text-[10px] text-slate-500 font-normal leading-tight">{{ optional($item->customerCategory)->name ?? '-' }} - {{ optional($item->deliveryGroup)->name ?? '-' }}</div>
-                                </div>
-                            </div>
-                            @endforeach
-                        </div>
-                    </div>
-                @else
-                    <p class="text-xs text-center text-slate-500 py-2">No data</p>
-                @endif
-            </div>
-        </div>
-
-        <!-- Stock -->
-        <div class="relative col-span-2 sm:col-span-1 xl:col-span-1 dash-animate d-4" x-data="{ open: false }" @click.outside="open = false">
-            <div @click="open = !open" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm flex justify-between items-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors h-full">
-                <div class="min-w-0 pr-2">
-                    <p class="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 truncate">Remain PO</p>
-                    <h3 class="text-xl sm:text-2xl font-bold text-slate-800 dark:text-white leading-none">{{ $metrics['stock'] }}</h3>
-                </div>
-                <div class="w-8 h-8 sm:w-10 sm:h-10 shrink-0 bg-emerald-50 dark:bg-emerald-900/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 text-base sm:text-lg">
-                    <i class="fa-solid fa-boxes-stacked"></i>
-                </div>
-            </div>
-            <!-- Popover -->
-            <div x-show="open" x-transition.opacity class="absolute top-full left-0 mt-1 w-full max-h-56 overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg z-50 px-2 pb-2 custom-scrollbar" style="display: none;">
-                @if(count($metrics['stock_list'] ?? []) > 0)
-                    <div class="w-full text-left text-xs">
-                        <div class="sticky top-0 bg-white dark:bg-slate-800 z-20 flex text-slate-500 font-bold border-b border-slate-200 dark:border-slate-700 pt-2 pb-1 px-1">
-                            <div class="w-8">No</div>
-                            <div class="flex-1">PO No.</div>
-                        </div>
-                        <div class="flex flex-col">
-                            @foreach($metrics['stock_list'] ?? [] as $idx => $item)
-                            <div class="flex items-center border-b border-slate-100 dark:border-slate-700/50 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-700/30 py-1.5 px-1">
-                                <div class="w-8 text-slate-500">{{ $idx + 1 }}</div>
-                                <div class="flex-1">
-                                    <div class="font-medium text-slate-800 dark:text-slate-200">{{ optional($item->event)->po_no ?? '-' }}</div>
-                                    <div class="text-[10px] text-slate-500 font-normal leading-tight">{{ optional(optional($item->event)->customerCategory)->name ?? '-' }} - {{ optional(optional($item->event)->deliveryGroup)->name ?? '-' }}</div>
-                                </div>
-                            </div>
-                            @endforeach
-                        </div>
-                    </div>
-                @else
-                    <p class="text-xs text-center text-slate-500 py-2">No data</p>
-                @endif
-            </div>
-        </div>
+        @endforeach
     </div>
 
     <!-- Main Content Area -->
@@ -1320,5 +1251,73 @@ document.addEventListener('DOMContentLoaded', function() {
 
     observer.observe(document.documentElement, { attributes: true });
 });
+
+function kpiPopover(url) {
+    return {
+        open: false,
+        loading: false,
+        loaded: false,
+        error: null,
+        items: [],
+        page: 1,
+        lastPage: 1,
+        total: 0,
+        from: 0,
+        to: 0,
+        pages: {},
+        async toggle() {
+            this.open = !this.open;
+            if (this.open && !this.loaded && !this.loading) {
+                await this.fetchPage(1);
+            }
+        },
+        async fetchPage(targetPage) {
+            if (this.pages[targetPage]) {
+                const cached = this.pages[targetPage];
+                this.items = cached.items;
+                this.page = cached.pagination.current_page;
+                this.lastPage = cached.pagination.last_page;
+                this.total = cached.pagination.total;
+                this.from = cached.pagination.from;
+                this.to = cached.pagination.to;
+                this.loaded = true;
+                return;
+            }
+            this.loading = true;
+            this.error = null;
+            try {
+                const separator = url.includes('?') ? '&' : '?';
+                const res = await fetch(`${url}${separator}page=${targetPage}`, {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!res.ok) throw new Error('Failed to load data');
+                const data = await res.json();
+                this.pages[targetPage] = data;
+                this.items = data.items || [];
+                const pg = data.pagination || {};
+                this.page = pg.current_page || targetPage;
+                this.lastPage = pg.last_page || 1;
+                this.total = pg.total || this.items.length;
+                this.from = pg.from || (this.items.length ? 1 : 0);
+                this.to = pg.to || this.items.length;
+                this.loaded = true;
+            } catch (e) {
+                this.error = 'Failed to load data';
+            } finally {
+                this.loading = false;
+            }
+        },
+        prevPage() {
+            if (this.page > 1 && !this.loading) {
+                this.fetchPage(this.page - 1);
+            }
+        },
+        nextPage() {
+            if (this.page < this.lastPage && !this.loading) {
+                this.fetchPage(this.page + 1);
+            }
+        }
+    };
+}
 </script>
 @endpush
