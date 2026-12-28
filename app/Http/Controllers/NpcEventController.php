@@ -73,7 +73,8 @@ class NpcEventController extends Controller
                         'editUrl' => route('events.edit', $event->hashed_id),
                         'deleteUrl' => route('events.destroy', $event->hashed_id),
                         'deleteMessage' => 'Are you sure you want to delete this data?',
-                        'extraButtons' => '<a href="' . route('events.parts.index', $event->hashed_id) . '" class="text-blue-600 hover:text-blue-800 hover:bg-blue-50 p-2 transition" title="Parts List"><i class="fa-solid fa-list-check"></i></a>'
+                        'extraButtons' => '<a href="' . route('events.export-routing-template', $event->hashed_id) . '" class="text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 p-2 transition" title="Export Template Setup Jadwal (Excel)"><i class="fa-solid fa-file-excel"></i></a>'
+                            . '<a href="' . route('events.parts.index', $event->hashed_id) . '" class="text-blue-600 hover:text-blue-800 hover:bg-blue-50 p-2 transition" title="Parts List"><i class="fa-solid fa-list-check"></i></a>'
                     ])->render();
                 })
                 ->filterColumn('event_name', function($query, $keyword) {
@@ -548,13 +549,13 @@ class NpcEventController extends Controller
 
             $importedCount = 0;
             $routedCount = 0;
-            $eventsCreated = []; // Untuk melacak event yang sudah dibuat agar tidak duplikat dlm satu proses
+            $eventsCreated = [];
             $rowErrors = [];
 
             foreach ($rows as $index => $row) {
-                // Mapping Kolom (sesuai template baru):
+                // Mapping Kolom (A-K utama, L+ opsional untuk kompatibilitas file lama):
                 // 0: PO NO, 1: CUSTOMER CODE, 2: MODEL NAME, 3: EVENT CATEGORY, 4: DELIVERY GROUP, 5: DELIVERY TO, 6: DELV DATE, 7: PART NO, 8: PART NAME, 9: QTY, 10: MAIN MODEL (Y)
-                
+
                 $actualRowNumber = $index + 2;
 
                 $partNo = trim($row[7] ?? '');
@@ -566,14 +567,18 @@ class NpcEventController extends Controller
                 $catName = trim($row[3] ?? '');
                 $groupName = trim($row[4] ?? '');
                 $deliveryTo = trim($row[5] ?? '');
-                
+
                 $deliveryDateRaw = $row[6] ?? null;
                 $partName = trim($row[8] ?? '');
-                $qty = (int) ($row[9] ?? 1);
+                $qty = max(1, (int) ($row[9] ?? 1));
                 $rawMainModel = trim((string)($row[10] ?? ''));
 
-                if (empty($custCode) || empty($catName) || empty($groupName)) {
-                    $rowErrors[] = "Row {$actualRowNumber}: CUSTOMER CODE, EVENT CATEGORY, and DELIVERY GROUP are required.";
+                $missingFields = [];
+                if (empty($custCode)) $missingFields[] = 'CUSTOMER CODE';
+                if (empty($catName)) $missingFields[] = 'EVENT CATEGORY';
+                if (empty($groupName)) $missingFields[] = 'DELIVERY GROUP';
+                if (!empty($missingFields)) {
+                    $rowErrors[] = "Row {$actualRowNumber}: Missing required field(s): " . implode(', ', $missingFields) . '.';
                     continue;
                 }
 
@@ -628,7 +633,7 @@ class NpcEventController extends Controller
                     || (!empty($rawMainModel) && !empty($modelName) && strcasecmp($rawMainModel, $modelName) === 0)
                     || (!empty($rawMainModel) && $product->vehicleModel && strcasecmp($rawMainModel, $product->vehicleModel->name) === 0);
 
-                // Parse Delivery Date first
+                // Parse Delivery Date
                 $deliveryDate = $this->parseExcelDate($deliveryDateRaw);
                 if ($deliveryDate === false) {
                     $rowErrors[] = "Row {$actualRowNumber}: Invalid DELV DATE format.";
@@ -638,7 +643,7 @@ class NpcEventController extends Controller
                     $deliveryDate = now()->format('Y-m-d');
                 }
 
-                // Parse optional Process, QE, and MGM target dates from dynamic columns
+                // Parse optional Process, QE, and MGM target dates (kompatibilitas template lama L+)
                 $datesByProcessId = [];
                 $hasAnyScheduleInput = false;
                 $dateParseFailed = false;
@@ -648,8 +653,6 @@ class NpcEventController extends Controller
                     if ($rawVal !== null && trim((string) $rawVal) !== '') {
                         $hasAnyScheduleInput = true;
                         $rawStr = trim((string) $rawVal);
-
-                        // Support comma or semicolon separated dates for repeated processes (e.g. "2026-12-02, 2026-12-05")
                         $parts = (!is_numeric($rawVal) && preg_match('/[,;]/', $rawStr))
                             ? preg_split('/\s*[,;]\s*/', $rawStr, -1, PREG_SPLIT_NO_EMPTY)
                             : [$rawVal];
@@ -716,19 +719,18 @@ class NpcEventController extends Controller
                 }
 
                 // 2. Find/Create Event (Batching by PO, Category, Group, and Delivery To)
-                $poNo = $poNo ?: 'PO-'.time();
+                $poNo = $poNo ?: 'PO-' . time();
                 $modelId = $product->model_id;
                 $eventKey = $poNo . '_' . $category->id . '_' . $delivGroup->id . '_' . $deliveryTo;
-                
+
                 if (!isset($eventsCreated[$eventKey])) {
                     $existingEvent = \App\Models\NpcEvent::where('po_no', $poNo)
                         ->where('customer_category_id', $category->id)
                         ->where('delivery_group_id', $delivGroup->id)
                         ->where('delivery_to', $deliveryTo ?: null)
                         ->first();
-                        
+
                     if ($existingEvent) {
-                        // Fallback: Jika event sudah ada di DB tapi model_id masih kosong, isi dari model part ini
                         if (empty($existingEvent->model_id) && !empty($modelId)) {
                             $existingEvent->model_id = $modelId;
                             $existingEvent->save();
@@ -740,49 +742,29 @@ class NpcEventController extends Controller
                             'customer_category_id' => $category->id,
                             'delivery_group_id' => $delivGroup->id,
                             'delivery_to' => $deliveryTo ?: null,
-                            'model_id' => $modelId ?: null, // Default gunakan model dari part pertama
+                            'model_id' => $modelId ?: null,
                         ]);
                     }
                 }
-                
+
                 $event = $eventsCreated[$eventKey];
-                
-                // Fallback: Jika event belum memiliki model_id, isi dengan model part ini
+
                 if (empty($event->model_id) && !empty($modelId)) {
                     $event->model_id = $modelId;
                     $event->save();
                 } elseif ($isMainModel && !empty($modelId) && $event->model_id != $modelId) {
-                    // Jika baris ini secara eksplisit ditentukan sebagai Main Model, perbarui model_id event
                     $event->model_id = $modelId;
                     $event->save();
                 }
 
-                // Validasi kesamaan kunci (karena append ke PO yang sudah ada / di cache)
-                // if ($event->delivery_group_id != $delivGroup->id || 
-                //     $event->customer_category_id != $category->id || 
-                //     $event->delivery_to != $deliveryTo) {
-                //     $rowErrors[] = "Row {$actualRowNumber}: PO '{$poNo}' exists but with different Group, Category, or Delivery To. Rejected.";
-                //     continue;
-                // }
-
-                // Validasi Delivery Date (harus sama dengan item yang sudah ada di PO tersebut)
-                // $firstPart = \App\Models\NpcPart::where('npc_event_id', $event->id)->first();
-                // if ($firstPart && $firstPart->delivery_date != $deliveryDate) {
-                //     $rowErrors[] = "Row {$actualRowNumber}: PO '{$poNo}' exists but has a different Delivery Date ({$firstPart->delivery_date}). Rejected.";
-                //     continue;
-                // }
-
-                // Validasi Item Berbeda (tidak boleh ada part yang sama di dalam satu PO)
                 $partExists = \App\Models\NpcPart::where('npc_event_id', $event->id)
-                                    ->where('product_id', $product->id)
-                                    ->exists();
+                    ->where('product_id', $product->id)
+                    ->exists();
                 if ($partExists) {
                     $rowErrors[] = "Row {$actualRowNumber}: Part '{$partNo}' already exists in PO '{$poNo}'. Rejected.";
                     continue;
                 }
 
-                // 3. Process Part
-                // Tentukan drawing_revision_id saat ini
                 $currentRevisionId = null;
                 if ($product && $product->docPackage) {
                     $currentRevisionId = $product->docPackage->current_revision_id;
@@ -806,7 +788,7 @@ class NpcEventController extends Controller
                     );
                     $routedCount++;
                 }
-                
+
                 $importedCount++;
             }
 
@@ -820,19 +802,236 @@ class NpcEventController extends Controller
                     $errorList .= "<li>...and " . (count($rowErrors) - 10) . " more errors.</li>";
                 }
                 $errorList .= "</ul>";
-                
+
                 return back()->with('error_details', "<strong>Import failed due to data mismatch:</strong>" . $errorList)
                              ->with('error', 'Import failed. Please check the details on the page.');
             }
 
             \Illuminate\Support\Facades\DB::commit();
             $eventCount = count($eventsCreated);
-            $routedMsg = $routedCount > 0 ? " ($routedCount part(s) with process schedules sent straight to Production)" : '';
-            return redirect()->route('events.index')->with('success', "Success! $eventCount PO(s) processed and $importedCount Part(s) imported from Excel.{$routedMsg}");
+            $routedMsg = $routedCount > 0 ? " ({$routedCount} part(s) with process schedules sent straight to Production)" : '';
+            return redirect()->route('events.index')->with('success', "Success! {$eventCount} PO(s) processed and {$importedCount} Part(s) imported from Excel.{$routedMsg}");
 
         } catch (Exception $e) {
             \Illuminate\Support\Facades\DB::rollBack();
             return back()->with('error', 'Failed processing Excel: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Export an Excel routing schedule template for a specific PO / Event
+     * using live masterRoutings from the database.
+     */
+    public function exportRoutingTemplate(NpcEvent $event)
+    {
+        try {
+            $parts = $event->parts()
+                ->with([
+                    'product.vehicleModel',
+                    'product.masterRoutings.process',
+                    'processes',
+                ])
+                ->orderBy('id')
+                ->get();
+
+            if ($parts->isEmpty()) {
+                return back()->with('error', "PO '{$event->po_no}' has no parts to export.");
+            }
+
+            // Discover only the processes actually used by parts in this PO (with max occurrences per process)
+            $processMeta = []; // [process_id => ['name' => ..., 'max_occ' => int]]
+            $partStepMaps = []; // [part_id => ['summary' => ..., 'active_slots' => [...], 'existing_dates' => [...], 'has_routing' => bool]]
+
+            foreach ($parts as $part) {
+                $occCounter = [];
+                $activeSlots = [];
+                $summaryParts = [];
+                $existingDates = [];
+
+                // Map existing saved process target dates by (process_id, occurrence)
+                $savedOcc = [];
+                foreach ($part->processes->sortBy('sequence_order') as $pp) {
+                    $pId = $pp->process_id;
+                    $sOcc = ($savedOcc[$pId] ?? 0) + 1;
+                    $savedOcc[$pId] = $sOcc;
+                    if (!empty($pp->target_completion_date)) {
+                        $existingDates["{$pId}_{$sOcc}"] = Carbon::parse($pp->target_completion_date)->format('Y-m-d');
+                    }
+                }
+
+                if ($part->product) {
+                    foreach ($part->product->masterRoutings as $mr) {
+                        if (!$mr->process) {
+                            continue;
+                        }
+                        $procId = $mr->process_id;
+                        $procName = $mr->process->process_name;
+                        $occ = ($occCounter[$procId] ?? 0) + 1;
+                        $occCounter[$procId] = $occ;
+
+                        if (!isset($processMeta[$procId])) {
+                            $processMeta[$procId] = [
+                                'name' => $procName,
+                                'max_occ' => 1,
+                            ];
+                        } elseif ($occ > $processMeta[$procId]['max_occ']) {
+                            $processMeta[$procId]['max_occ'] = $occ;
+                        }
+
+                        $activeSlots["{$procId}_{$occ}"] = true;
+                        $summaryParts[] = $procName;
+                    }
+                }
+
+                $hasRouting = !empty($summaryParts);
+                if ($hasRouting) {
+                    $summaryParts[] = 'QE';
+                    $summaryParts[] = 'MGM';
+                }
+
+                $partStepMaps[$part->id] = [
+                    'summary' => $hasRouting ? implode(' -> ', $summaryParts) : '(No Master Routing)',
+                    'active_slots' => $activeSlots,
+                    'existing_dates' => $existingDates,
+                    'has_routing' => $hasRouting,
+                ];
+            }
+
+            $dynamicProcessCols = [];
+            foreach ($processMeta as $procId => $meta) {
+                for ($occ = 1; $occ <= $meta['max_occ']; $occ++) {
+                    $label = strtoupper($meta['name']);
+                    if ($meta['max_occ'] > 1) {
+                        $label .= " #{$occ}";
+                    }
+                    $dynamicProcessCols[] = [
+                        'proc_id' => $procId,
+                        'occ' => $occ,
+                        'header' => $label . ' (YYYY-MM-DD)',
+                    ];
+                }
+            }
+
+            $baseHeaders = [
+                'PART ID', 'PO NO', 'PART NO', 'PART NAME', 'MODEL', 'QTY', 'DELV DATE (YYYY-MM-DD)', 'ROUTING (INFO)',
+            ];
+            $processHeaders = array_column($dynamicProcessCols, 'header');
+            $qualityHeaders = ['QE TARGET (YYYY-MM-DD)', 'MGM TARGET (YYYY-MM-DD)'];
+
+            $headers = array_merge($baseHeaders, $processHeaders, $qualityHeaders);
+            $infoColIndex = 7;
+            $procStartIndex = count($baseHeaders); // 8
+            $qualityStartIndex = $procStartIndex + count($processHeaders);
+
+            $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Routing Setup');
+
+            foreach ($headers as $colIdx => $headerText) {
+                $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIdx + 1);
+                $cell = $colLetter . '1';
+                $sheet->setCellValue($cell, $headerText);
+                $sheet->getStyle($cell)->getFont()->setBold(true);
+
+                $bgColor = 'FFE2E8F0';
+                if ($colIdx === $infoColIndex) {
+                    $bgColor = 'FFF1F5F9';
+                } elseif ($colIdx >= $procStartIndex && $colIdx < $qualityStartIndex) {
+                    $bgColor = 'FFE0E7FF';
+                } elseif ($colIdx >= $qualityStartIndex) {
+                    $bgColor = 'FFD1FAE5';
+                }
+
+                $sheet->getStyle($cell)->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB($bgColor);
+                $sheet->getColumnDimension($colLetter)->setAutoSize(true);
+            }
+
+            $excelRow = 2;
+            foreach ($parts as $part) {
+                $meta = $partStepMaps[$part->id];
+                $delvDate = $part->delivery_date ? Carbon::parse($part->delivery_date)->format('Y-m-d') : '';
+
+                $sheet->setCellValue("A{$excelRow}", $part->id);
+                $sheet->setCellValueExplicit("B{$excelRow}", (string) $event->po_no, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit("C{$excelRow}", (string) optional($part->product)->part_no, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                $sheet->setCellValue("D{$excelRow}", optional($part->product)->part_name ?? '');
+                $sheet->setCellValue("E{$excelRow}", optional(optional($part->product)->vehicleModel)->name ?? '');
+                $sheet->setCellValue("F{$excelRow}", $part->qty);
+                $sheet->setCellValueExplicit("G{$excelRow}", $delvDate, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+
+                $infoCell = "H{$excelRow}";
+                $sheet->setCellValue($infoCell, $meta['summary']);
+                $sheet->getStyle($infoCell)->getFont()->setItalic(true)->getColor()->setARGB('FF475569');
+                $sheet->getStyle($infoCell)->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFF8FAFC');
+
+                foreach ($dynamicProcessCols as $pOffset => $pCol) {
+                    $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($procStartIndex + $pOffset + 1);
+                    $cell = "{$colLetter}{$excelRow}";
+                    $slotKey = "{$pCol['proc_id']}_{$pCol['occ']}";
+
+                    if (isset($meta['active_slots'][$slotKey])) {
+                        $prefill = $meta['existing_dates'][$slotKey] ?? '';
+                        if ($prefill !== '') {
+                            $sheet->setCellValueExplicit($cell, $prefill, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                        }
+                        $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('yyyy-mm-dd');
+                        $sheet->getStyle($cell)->getFill()
+                            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                            ->getStartColor()->setARGB('FFFEF9C3'); // Soft yellow: fillable
+                    } else {
+                        $sheet->getStyle($cell)->getFill()
+                            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                            ->getStartColor()->setARGB('FFE2E8F0'); // Grey: not needed
+                    }
+                }
+
+                $qeColLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($qualityStartIndex + 1);
+                $mgmColLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($qualityStartIndex + 2);
+
+                $qePrefill = $part->qc_target_date ? Carbon::parse($part->qc_target_date)->format('Y-m-d') : '';
+                $mgmPrefill = $part->mgm_target_date ? Carbon::parse($part->mgm_target_date)->format('Y-m-d') : '';
+
+                foreach ([[$qeColLetter, $qePrefill], [$mgmColLetter, $mgmPrefill]] as [$colLetter, $prefill]) {
+                    $cell = "{$colLetter}{$excelRow}";
+                    if ($meta['has_routing']) {
+                        if ($prefill !== '') {
+                            $sheet->setCellValueExplicit($cell, $prefill, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                        }
+                        $sheet->getStyle($cell)->getNumberFormat()->setFormatCode('yyyy-mm-dd');
+                        $sheet->getStyle($cell)->getFill()
+                            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                            ->getStartColor()->setARGB('FFDCFCE7'); // Soft green: fillable
+                    } else {
+                        $sheet->getStyle($cell)->getFill()
+                            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                            ->getStartColor()->setARGB('FFE2E8F0');
+                    }
+                }
+
+                $excelRow++;
+            }
+
+            $lastColLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
+            $lastRow = max(1, $excelRow - 1);
+            $sheet->getStyle("A1:{$lastColLetter}{$lastRow}")->getBorders()->getAllBorders()
+                ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
+                ->getColor()->setARGB('FFCBD5E1');
+            $sheet->freezePane('A2');
+
+            $safePoNo = preg_replace('/[^A-Za-z0-9_-]/', '_', $event->po_no);
+            $fileName = "Routing_Template_{$safePoNo}_" . date('Ymd_His') . '.xlsx';
+            $tempFile = tempnam(sys_get_temp_dir(), 'npc_rt_');
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $writer->save($tempFile);
+
+            return response()->download($tempFile, $fileName)->deleteFileAfterSend(true);
+
+        } catch (Exception $e) {
+            return back()->with('error', 'Failed generating routing template: ' . $e->getMessage());
         }
     }
 
@@ -841,53 +1040,32 @@ class NpcEventController extends Controller
         try {
             $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
             $sheet = $spreadsheet->getActiveSheet();
-            
-            // Base Headers (A-K)
-            $baseHeaders = [
+
+            // Base Headers only (A-K) — process schedules are now configured live on the Preview page
+            $headers = [
                 'PO NO', 'CUSTOMER CODE', 'MODEL NAME', 'EVENT CATEGORY', 'DELIVERY GROUP', 'DELIVERY TO',
                 'DELV DATE (YYYY-MM-DD)', 'PART NO', 'PART NAME', 'QTY', 'MAIN MODEL (Y)'
             ];
-
-            // Dynamic Process Headers from Master Processes
-            $processes = \App\Models\NpcProcess::orderBy('id')->get();
-            $processHeaders = [];
-            foreach ($processes as $proc) {
-                $processHeaders[] = strtoupper($proc->process_name) . ' (YYYY-MM-DD)';
-            }
-
-            $qualityHeaders = ['QE TARGET (YYYY-MM-DD)', 'MGM TARGET (YYYY-MM-DD)'];
-
-            $headers = array_merge($baseHeaders, $processHeaders, $qualityHeaders);
-            $baseCount = count($baseHeaders);
-            $processEndIndex = $baseCount + count($processHeaders);
 
             foreach ($headers as $index => $header) {
                 $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1);
                 $cell = $column . '1';
                 $sheet->setCellValue($cell, $header);
                 $sheet->getStyle($cell)->getFont()->setBold(true);
-
-                if ($index >= $baseCount && $index < $processEndIndex) {
-                    $sheet->getStyle($cell)->getFill()
-                        ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                        ->getStartColor()->setARGB('FFE0E7FF'); // Light indigo for process deadlines
-                } elseif ($index >= $processEndIndex) {
-                    $sheet->getStyle($cell)->getFill()
-                        ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                        ->getStartColor()->setARGB('FFD1FAE5'); // Light emerald for QE & MGM
-                }
-
+                $sheet->getStyle($cell)->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFE2E8F0');
                 $sheet->getColumnDimension($column)->setAutoSize(true);
             }
-            
+
             $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
-            
-            $fileName = 'NPC_Bulk_Import_Template_' . date('Ymd_His') . '.xlsx';
+
+            $fileName = 'NPC_PO_Import_Template_' . date('Ymd_His') . '.xlsx';
             $tempFile = tempnam(sys_get_temp_dir(), $fileName);
             $writer->save($tempFile);
-            
+
             return response()->download($tempFile, $fileName)->deleteFileAfterSend(true);
-            
+
         } catch (Exception $e) {
             return back()->with('error', 'Failed generating template: ' . $e->getMessage());
         }

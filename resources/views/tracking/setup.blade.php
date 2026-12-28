@@ -4,14 +4,78 @@
 @section('page_title', 'Transaction / ' . ($pageTitle ?? 'Production Routing Setup'))
 @section('content')
 <div class="bg-white dark:bg-gray-800 shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
-    <div class="px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
-        <h2 class="text-xl font-semibold text-gray-800 dark:text-white flex items-center gap-2">
-            <i class="fa-solid {{ $pageIcon ?? 'fa-route' }} text-blue-500"></i> {{ $pageTitle ?? 'Production Routing Setup' }}
-        </h2>
-        @if(isset($pageDesc))
-        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1 ml-7">{{ $pageDesc }}</p>
+    <div class="px-4 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h2 class="text-xl font-semibold text-gray-800 dark:text-white flex items-center gap-2">
+                <i class="fa-solid {{ $pageIcon ?? 'fa-route' }} text-blue-500"></i> {{ $pageTitle ?? 'Production Routing Setup' }}
+            </h2>
+            @if(isset($pageDesc))
+            <p class="text-sm text-gray-500 dark:text-gray-400 mt-1 ml-7">{{ $pageDesc }}</p>
+            @endif
+        </div>
+        @if(auth()->check() && auth()->user()->hasMenuAccess('tracking.setup', 'update'))
+        <div x-data="{ importModalOpen: false }">
+            <button type="button" @click="importModalOpen = true"
+                class="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md shadow-sm transition">
+                <i class="fa-solid fa-file-excel"></i> Import Jadwal (Excel)
+            </button>
+
+            <!-- Import Routing Setup Modal -->
+            <div x-show="importModalOpen" style="display: none;"
+                 class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+                 @keydown.escape.window="importModalOpen = false">
+                <div @click.outside="importModalOpen = false"
+                     class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-xl w-full max-w-lg overflow-hidden rounded-md">
+                    <div class="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between bg-gray-50 dark:bg-gray-800/80">
+                        <h3 class="text-sm font-bold text-gray-800 dark:text-white flex items-center gap-2">
+                            <i class="fa-solid fa-file-excel text-emerald-600"></i> Import Jadwal Routing Setup
+                        </h3>
+                        <button type="button" @click="importModalOpen = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
+                            <i class="fa-solid fa-xmark text-lg"></i>
+                        </button>
+                    </div>
+                    <form action="{{ route('tracking.setup.import') }}" method="POST" enctype="multipart/form-data">
+                        @csrf
+                        <div class="p-5 space-y-4">
+                            <div class="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-3 text-xs text-blue-800 dark:text-blue-200 space-y-1">
+                                <p class="font-bold"><i class="fa-solid fa-circle-info mr-1"></i> Cara Menggunakan:</p>
+                                <ol class="list-decimal pl-4 space-y-1">
+                                    <li>Buka daftar <strong>Event / PO</strong>, lalu klik ikon Excel hijau (<em>Export Template Setup Jadwal</em>) di kolom <strong>Action</strong>.</li>
+                                    <li>Isi tanggal (<code>YYYY-MM-DD</code>) pada sel berwarna <strong>kuning</strong> (proses) dan <strong>hijau</strong> (<code>QE</code> &amp; <code>MGM</code>). Sel abu-abu biarkan kosong.</li>
+                                    <li>Upload file tersebut di sini. Baris yang tanggalnya dibiarkan kosong akan dilewati (tetap <code>PO_REGISTERED</code>).</li>
+                                </ol>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
+                                    Pilih File Excel Template Jadwal <span class="text-red-500">*</span>
+                                </label>
+                                <input type="file" name="file" accept=".xlsx,.xls,.csv" required
+                                       class="block w-full text-xs text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-gray-600 rounded-md file:mr-3 file:py-2 file:px-3 file:border-0 file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 dark:file:bg-emerald-900/40 dark:file:text-emerald-300 cursor-pointer">
+                                <p class="text-[11px] text-gray-500 mt-1">Format: .xlsx, .xls, .csv (Maks. 10MB)</p>
+                            </div>
+                        </div>
+                        <div class="px-4 py-3 bg-gray-50 dark:bg-gray-800/80 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-2">
+                            <button type="button" @click="importModalOpen = false"
+                                    class="px-3.5 py-1.5 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-xs font-semibold rounded-md hover:bg-gray-50 dark:hover:bg-gray-600">
+                                Batal
+                            </button>
+                            <button type="submit"
+                                    class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md shadow-sm flex items-center gap-1.5">
+                                <i class="fa-solid fa-cloud-arrow-up"></i> Upload &amp; Terapkan Jadwal
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
         @endif
     </div>
+
+    @if(session('error_details'))
+        <div class="mx-6 mt-4 p-4 text-sm text-red-700 dark:text-red-300 bg-red-100 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-md" role="alert">
+            <i class="fa-solid fa-circle-exclamation mr-1"></i> {!! session('error_details') !!}
+        </div>
+    @endif
 
     <!-- Filters -->
     <div class="px-6 pt-4 pb-4 flex flex-col xl:flex-row justify-between items-start xl:items-end gap-4">

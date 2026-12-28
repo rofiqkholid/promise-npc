@@ -56,7 +56,7 @@
                     </div>
                     <div class="flex gap-3">
                         <div class="w-6 h-6 bg-emerald-100 dark:bg-emerald-800 flex items-center justify-center shrink-0 font-bold text-xs text-emerald-700 dark:text-emerald-300">5</div>
-                        <p class="text-xs leading-relaxed"><strong>Process, QE &amp; MGM Deadlines (Optional / Direct to Production)</strong>: Columns starting from Column L represent each Master Process, followed by <code>QE TARGET (YYYY-MM-DD)</code> and <code>MGM TARGET (YYYY-MM-DD)</code>. Fill in target dates (<code>YYYY-MM-DD</code>) only for the processes owned by that Part (leave other process columns blank). If a part has the same process more than once (e.g. <code>QE CHECK</code> twice), separate the dates with a comma in sequence order (e.g. <code>2026-12-02, 2026-12-05</code>). Date order must follow: <code>Process 1 &le; Process 2 &le; ... &le; QE &le; MGM &le; DELV DATE</code>. Parts with complete deadlines will go straight to <strong>Process Production</strong> without needing Setup Routing Production.</p>
+                        <p class="text-xs leading-relaxed"><strong>Setup Jadwal Proses Lebih Mudah</strong>: Upload cukup kolom <code>A–K</code> — PO langsung tersimpan ke database sebagai <code>PO_REGISTERED</code>. Setelah itu, di kolom <strong>Action</strong> daftar Event/PO klik ikon Excel hijau (<em>Export Template Setup Jadwal</em>) untuk mengunduh template berisi proses <strong>terbaru</strong> khusus Part di PO tersebut, isi tanggalnya, lalu upload lewat tombol <strong>Import Jadwal</strong> di halaman <strong>Production Routing Setup</strong>.</p>
                     </div>
                 </div>
             </div>
@@ -90,7 +90,7 @@
                 Cancel
             </a>
             <button type="submit" class="px-4 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-md shadow-blue-500/20 text-[13px] font-medium hover:from-blue-700 hover:to-cyan-700 transition flex items-center gap-2" onclick="confirmAction(event, 'Start import process to database? This will create an Event and insert Parts in it.')">
-                <i class="fa-solid fa-cloud-arrow-up"></i> Upload & Eksekusi
+                <i class="fa-solid fa-cloud-arrow-up"></i> Upload &amp; Eksekusi
             </button>
         </div>
     </form>

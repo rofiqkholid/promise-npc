@@ -902,4 +902,238 @@ class ProductionTrackingController extends Controller
 
         return back()->with('success', $msg);
     }
+
+    /**
+     * Bulk import process, QE, and MGM target dates from the exported Routing Template Excel.
+     * Uses live masterRoutings from the database and transitions PO_REGISTERED -> WAITING_DEPT_CONFIRM.
+     */
+    public function importSetup(\Illuminate\Http\Request $request)
+    {
+        $request->validate([
+            'file' => 'required|mimes:xlsx,xls,csv|max:10240',
+        ]);
+
+        try {
+            $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($request->file('file')->getRealPath());
+            $rows = $spreadsheet->getActiveSheet()->toArray();
+            $headers = array_shift($rows) ?? [];
+
+            $processesByName = \App\Models\NpcProcess::all()->keyBy(function ($proc) {
+                return strtolower(trim($proc->process_name));
+            });
+
+            $partIdColIndex = null;
+            $processColumns = []; // [colIndex => NpcProcess]
+            $qcColIndex = null;
+            $mgmColIndex = null;
+
+            foreach ($headers as $colIndex => $headerVal) {
+                $rawHeader = strtolower(trim((string) $headerVal));
+                if ($rawHeader === '') {
+                    continue;
+                }
+
+                if (in_array($rawHeader, ['part id', 'npc part id'], true)) {
+                    $partIdColIndex = $colIndex;
+                    continue;
+                }
+
+                $normalized = preg_replace('/\s*\(yyyy-mm-dd\)\s*$/i', '', $rawHeader);
+                $normalized = preg_replace('/\s*#\d+\s*$/', '', $normalized);
+                $normalized = preg_replace('/^target\s+/i', '', $normalized);
+                $normalized = trim($normalized);
+
+                if (in_array($normalized, ['qe', 'qc', 'qe target', 'qc target', 'qe target date', 'qc target date', 'quality check (qe)'], true)) {
+                    $qcColIndex = $colIndex;
+                } elseif (in_array($normalized, ['mgm', 'mgm target', 'mgm target date', 'management check (mgm)'], true)) {
+                    $mgmColIndex = $colIndex;
+                } elseif (isset($processesByName[$normalized])) {
+                    $processColumns[$colIndex] = $processesByName[$normalized];
+                }
+            }
+
+            if ($partIdColIndex === null) {
+                return back()->with('error', 'Format file tidak sesuai: kolom "PART ID" tidak ditemukan. Gunakan template hasil Export dari kolom Action di halaman Event/PO.');
+            }
+
+            if (empty($processColumns) && $qcColIndex === null && $mgmColIndex === null) {
+                return back()->with('error', 'Tidak ditemukan kolom proses, QE TARGET, atau MGM TARGET di file Excel.');
+            }
+
+            \Illuminate\Support\Facades\DB::beginTransaction();
+
+            $updatedCount = 0;
+            $skippedCount = 0;
+            $rowErrors = [];
+
+            foreach ($rows as $index => $row) {
+                $actualRowNumber = $index + 2;
+                $rawPartId = trim((string) ($row[$partIdColIndex] ?? ''));
+                if ($rawPartId === '') {
+                    continue; // Skip blank rows
+                }
+
+                // Collect dates; if the entire row has no dates filled, skip it cleanly
+                $datesByProcessId = [];
+                $hasAnyDate = false;
+                $dateParseFailed = false;
+
+                foreach ($processColumns as $colIndex => $procModel) {
+                    $rawVal = $row[$colIndex] ?? null;
+                    if ($rawVal !== null && trim((string) $rawVal) !== '') {
+                        $hasAnyDate = true;
+                        $rawStr = trim((string) $rawVal);
+                        $parts = (!is_numeric($rawVal) && preg_match('/[,;]/', $rawStr))
+                            ? preg_split('/\s*[,;]\s*/', $rawStr, -1, PREG_SPLIT_NO_EMPTY)
+                            : [$rawVal];
+
+                        foreach ($parts as $datePart) {
+                            $parsed = $this->parseExcelDate($datePart);
+                            if ($parsed === false) {
+                                $rowErrors[] = "Row {$actualRowNumber}: Format tanggal tidak valid pada kolom '{$procModel->process_name}'.";
+                                $dateParseFailed = true;
+                                break 2;
+                            }
+                            if ($parsed !== null) {
+                                $datesByProcessId[$procModel->id][] = $parsed;
+                            }
+                        }
+                    }
+                }
+                if ($dateParseFailed) {
+                    continue;
+                }
+
+                $qcTargetDate = null;
+                if ($qcColIndex !== null && isset($row[$qcColIndex]) && trim((string) $row[$qcColIndex]) !== '') {
+                    $hasAnyDate = true;
+                    $qcTargetDate = $this->parseExcelDate($row[$qcColIndex]);
+                    if ($qcTargetDate === false) {
+                        $rowErrors[] = "Row {$actualRowNumber}: Format tanggal tidak valid pada kolom QE TARGET.";
+                        continue;
+                    }
+                }
+
+                $mgmTargetDate = null;
+                if ($mgmColIndex !== null && isset($row[$mgmColIndex]) && trim((string) $row[$mgmColIndex]) !== '') {
+                    $hasAnyDate = true;
+                    $mgmTargetDate = $this->parseExcelDate($row[$mgmColIndex]);
+                    if ($mgmTargetDate === false) {
+                        $rowErrors[] = "Row {$actualRowNumber}: Format tanggal tidak valid pada kolom MGM TARGET.";
+                        continue;
+                    }
+                }
+
+                if (!$hasAnyDate) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                if (!ctype_digit($rawPartId)) {
+                    $rowErrors[] = "Row {$actualRowNumber}: PART ID '{$rawPartId}' tidak valid.";
+                    continue;
+                }
+
+                $part = \App\Models\NpcPart::with([
+                    'product.masterRoutings.process.departments',
+                    'product.masterRoutings.department',
+                    'event',
+                ])->find((int) $rawPartId);
+
+                if (!$part) {
+                    $rowErrors[] = "Row {$actualRowNumber}: Part dengan ID '{$rawPartId}' tidak ditemukan di database.";
+                    continue;
+                }
+
+                $partNo = optional($part->product)->part_no ?? "ID {$part->id}";
+
+                if (!$part->product || $part->product->masterRoutings->isEmpty()) {
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Part belum memiliki Master Routing di database.";
+                    continue;
+                }
+
+                if ($part->status !== 'PO_REGISTERED' && $part->status !== 'WAITING_DEPT_CONFIRM') {
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Status saat ini '{$part->status}', tidak dapat diubah lewat Import Setup.";
+                    continue;
+                }
+
+                $deliveryDate = $part->delivery_date
+                    ? \Carbon\Carbon::parse($part->delivery_date)->format('Y-m-d')
+                    : now()->format('Y-m-d');
+
+                $built = \App\Services\PartRoutingService::buildRoutingFromProduct($part->product, $datesByProcessId);
+                if (!empty($built['missing_departments'])) {
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Belum ada departemen default untuk proses: " . implode(', ', $built['missing_departments']) . '.';
+                    continue;
+                }
+                if (!empty($built['missing_processes'])) {
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Tanggal proses belum lengkap: " . implode(', ', $built['missing_processes']) . '.';
+                    continue;
+                }
+
+                $scheduleError = \App\Services\PartRoutingService::validateSchedule(
+                    $deliveryDate,
+                    $built['routing'],
+                    $qcTargetDate,
+                    $mgmTargetDate
+                );
+                if ($scheduleError) {
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): {$scheduleError}";
+                    continue;
+                }
+
+                \App\Services\PartRoutingService::applyScheduleToPart(
+                    $part,
+                    $built['routing'],
+                    $qcTargetDate,
+                    $mgmTargetDate
+                );
+                $updatedCount++;
+            }
+
+            if (!empty($rowErrors)) {
+                \Illuminate\Support\Facades\DB::rollBack();
+                $errorList = "<ul class='list-disc pl-5 mt-2 space-y-1'>";
+                foreach (array_slice($rowErrors, 0, 10) as $err) {
+                    $errorList .= "<li>{$err}</li>";
+                }
+                if (count($rowErrors) > 10) {
+                    $errorList .= "<li>...dan " . (count($rowErrors) - 10) . " error lainnya.</li>";
+                }
+                $errorList .= "</ul>";
+
+                return back()->with('error_details', "<strong>Import Setup Jadwal gagal:</strong>" . $errorList)
+                             ->with('error', 'Import Setup Jadwal gagal. Silakan periksa detail error di halaman.');
+            }
+
+            if ($updatedCount === 0) {
+                \Illuminate\Support\Facades\DB::rollBack();
+                return back()->with('error', 'Tidak ada baris yang diisi tanggalnya. Silakan isi tanggal pada sel kuning/hijau terlebih dahulu.');
+            }
+
+            \Illuminate\Support\Facades\DB::commit();
+            $skipMsg = $skippedCount > 0 ? " ({$skippedCount} baris kosong dilewati)" : '';
+            return back()->with('success', "Berhasil! {$updatedCount} part berhasil di-setup jadwalnya dan dikirim ke proses produksi.{$skipMsg}");
+
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\DB::rollBack();
+            return back()->with('error', 'Gagal memproses file Excel: ' . $e->getMessage());
+        }
+    }
+
+    private function parseExcelDate($raw)
+    {
+        if ($raw === null || trim((string) $raw) === '') {
+            return null;
+        }
+
+        try {
+            if (is_numeric($raw)) {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($raw)->format('Y-m-d');
+            }
+            return \Carbon\Carbon::parse(trim((string) $raw))->format('Y-m-d');
+        } catch (\Exception $e) {
+            return false;
+        }
+    }
 }

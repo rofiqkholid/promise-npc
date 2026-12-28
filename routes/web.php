@@ -54,6 +54,9 @@ Route::middleware(['auth'])->group(function () {
     // System Activity Logs
     Route::get('/activity-logs', [\App\Http\Controllers\ActivityLogController::class, 'index'])->name('activity-logs.index');
 
+    // Export Routing Template Excel for a specific PO / Event
+    Route::get('/events/{event}/export-routing-template', [\App\Http\Controllers\NpcEventController::class, 'exportRoutingTemplate'])->name('events.export-routing-template')->middleware('menu.access:events.index,view');
+
     // NPC Events Master Route
     Route::middleware('menu.access')->group(function () {
         Route::get('/events/import/template', [\App\Http\Controllers\NpcEventController::class, 'downloadTemplate'])->name('events.import.template');
@@ -139,6 +142,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Status update and action routes
     Route::post('/tracking/{part}/status', [\App\Http\Controllers\ProductionTrackingController::class, 'updateStatus'])->name('tracking.status.update')->middleware('menu.access:tracking.production,update');
+    Route::post('/tracking/setup/import', [\App\Http\Controllers\ProductionTrackingController::class, 'importSetup'])->name('tracking.setup.import')->middleware('menu.access:tracking.setup,update');
     Route::post('/tracking/{part}/setup-rollback', [\App\Http\Controllers\ProductionTrackingController::class, 'rollbackSetup'])->name('tracking.setup.rollback')->middleware('menu.access:tracking.setup,update');
     Route::post('/tracking/{part}/process-complete', [\App\Http\Controllers\ProductionTrackingController::class, 'completeProcess'])->name('tracking.process.complete')->middleware('menu.access:tracking.production,update');
     Route::post('/tracking/{part}/process-hold', [\App\Http\Controllers\ProductionTrackingController::class, 'holdProcess'])->name('tracking.process.hold')->middleware('menu.access:tracking.production,update');
