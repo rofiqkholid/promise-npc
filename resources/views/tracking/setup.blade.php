@@ -17,7 +17,7 @@
         <div x-data="{ importModalOpen: false }">
             <button type="button" @click="importModalOpen = true"
                 class="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md shadow-sm transition">
-                <i class="fa-solid fa-file-excel"></i> Import Jadwal (Excel)
+                <i class="fa-solid fa-file-excel"></i> Import Schedule (Excel)
             </button>
 
             <!-- Import Routing Setup Modal -->
@@ -28,7 +28,7 @@
                      class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-xl w-full max-w-lg overflow-hidden rounded-md">
                     <div class="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between bg-gray-50 dark:bg-gray-800/80">
                         <h3 class="text-sm font-bold text-gray-800 dark:text-white flex items-center gap-2">
-                            <i class="fa-solid fa-file-excel text-emerald-600"></i> Import Jadwal Routing Setup
+                            <i class="fa-solid fa-file-excel text-emerald-600"></i> Import Routing Setup Schedule
                         </h3>
                         <button type="button" @click="importModalOpen = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
                             <i class="fa-solid fa-xmark text-lg"></i>
@@ -38,30 +38,30 @@
                         @csrf
                         <div class="p-5 space-y-4">
                             <div class="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 p-3 text-xs text-blue-800 dark:text-blue-200 space-y-1">
-                                <p class="font-bold"><i class="fa-solid fa-circle-info mr-1"></i> Cara Menggunakan:</p>
+                                <p class="font-bold"><i class="fa-solid fa-circle-info mr-1"></i> How to Use:</p>
                                 <ol class="list-decimal pl-4 space-y-1">
-                                    <li>Buka daftar <strong>Event / PO</strong>, lalu klik ikon Excel hijau (<em>Export Template Setup Jadwal</em>) di kolom <strong>Action</strong>.</li>
-                                    <li>Isi tanggal (<code>YYYY-MM-DD</code>) pada sel berwarna <strong>kuning</strong> (proses) dan <strong>hijau</strong> (<code>QE</code> &amp; <code>MGM</code>). Sel abu-abu biarkan kosong.</li>
-                                    <li>Upload file tersebut di sini. Baris yang tanggalnya dibiarkan kosong akan dilewati (tetap <code>PO_REGISTERED</code>).</li>
+                                    <li>Go to the <strong>Event / PO</strong> list, then click the green Excel icon (<em>Export Routing Schedule Template</em>) in the <strong>Action</strong> column.</li>
+                                    <li>Fill in target dates (<code>YYYY-MM-DD</code>) in the <strong>yellow</strong> cells (processes) and <strong>green</strong> cells (<code>QE</code> &amp; <code>MGM</code>). Leave grey cells blank.</li>
+                                    <li>Upload the file here. Rows with empty dates will be skipped (remaining as <code>PO_REGISTERED</code>).</li>
                                 </ol>
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
-                                    Pilih File Excel Template Jadwal <span class="text-red-500">*</span>
+                                    Select Schedule Template Excel File <span class="text-red-500">*</span>
                                 </label>
                                 <input type="file" name="file" accept=".xlsx,.xls,.csv" required
                                        class="block w-full text-xs text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-gray-600 rounded-md file:mr-3 file:py-2 file:px-3 file:border-0 file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 dark:file:bg-emerald-900/40 dark:file:text-emerald-300 cursor-pointer">
-                                <p class="text-[11px] text-gray-500 mt-1">Format: .xlsx, .xls, .csv (Maks. 10MB)</p>
+                                <p class="text-[11px] text-gray-500 mt-1">Format: .xlsx, .xls, .csv (Max. 10MB)</p>
                             </div>
                         </div>
                         <div class="px-4 py-3 bg-gray-50 dark:bg-gray-800/80 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-2">
                             <button type="button" @click="importModalOpen = false"
                                     class="px-3.5 py-1.5 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-xs font-semibold rounded-md hover:bg-gray-50 dark:hover:bg-gray-600">
-                                Batal
+                                Cancel
                             </button>
                             <button type="submit"
                                     class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md shadow-sm flex items-center gap-1.5">
-                                <i class="fa-solid fa-cloud-arrow-up"></i> Upload &amp; Terapkan Jadwal
+                                <i class="fa-solid fa-cloud-arrow-up"></i> Upload &amp; Apply Schedule
                             </button>
                         </div>
                     </form>

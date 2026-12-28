@@ -56,7 +56,7 @@
                     </div>
                     <div class="flex gap-3">
                         <div class="w-6 h-6 bg-emerald-100 dark:bg-emerald-800 flex items-center justify-center shrink-0 font-bold text-xs text-emerald-700 dark:text-emerald-300">5</div>
-                        <p class="text-xs leading-relaxed"><strong>Setup Jadwal Proses Lebih Mudah</strong>: Upload cukup kolom <code>A–K</code> — PO langsung tersimpan ke database sebagai <code>PO_REGISTERED</code>. Setelah itu, di kolom <strong>Action</strong> daftar Event/PO klik ikon Excel hijau (<em>Export Template Setup Jadwal</em>) untuk mengunduh template berisi proses <strong>terbaru</strong> khusus Part di PO tersebut, isi tanggalnya, lalu upload lewat tombol <strong>Import Jadwal</strong> di halaman <strong>Production Routing Setup</strong>.</p>
+                        <p class="text-xs leading-relaxed"><strong>Easier Process Schedule Setup</strong>: Upload only columns <code>A–K</code> — POs are saved immediately to the database as <code>PO_REGISTERED</code>. Afterwards, click the green Excel icon (<em>Export Routing Schedule Template</em>) in the <strong>Action</strong> column of the Event/PO list to download a template with the <strong>latest</strong> processes for that PO, fill in the dates, and upload it via <strong>Import Schedule (Excel)</strong> on the <strong>Production Routing Setup</strong> page.</p>
                     </div>
                 </div>
             </div>

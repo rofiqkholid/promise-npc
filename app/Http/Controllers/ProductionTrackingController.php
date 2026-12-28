@@ -953,11 +953,11 @@ class ProductionTrackingController extends Controller
             }
 
             if ($partIdColIndex === null) {
-                return back()->with('error', 'Format file tidak sesuai: kolom "PART ID" tidak ditemukan. Gunakan template hasil Export dari kolom Action di halaman Event/PO.');
+                return back()->with('error', 'Invalid file format: "PART ID" column not found. Please use the template exported from the Action column on the Event/PO page.');
             }
 
             if (empty($processColumns) && $qcColIndex === null && $mgmColIndex === null) {
-                return back()->with('error', 'Tidak ditemukan kolom proses, QE TARGET, atau MGM TARGET di file Excel.');
+                return back()->with('error', 'No process, QE TARGET, or MGM TARGET columns were found in the Excel file.');
             }
 
             \Illuminate\Support\Facades\DB::beginTransaction();
@@ -990,7 +990,7 @@ class ProductionTrackingController extends Controller
                         foreach ($parts as $datePart) {
                             $parsed = $this->parseExcelDate($datePart);
                             if ($parsed === false) {
-                                $rowErrors[] = "Row {$actualRowNumber}: Format tanggal tidak valid pada kolom '{$procModel->process_name}'.";
+                                $rowErrors[] = "Row {$actualRowNumber}: Invalid date format in column '{$procModel->process_name}'.";
                                 $dateParseFailed = true;
                                 break 2;
                             }
@@ -1009,7 +1009,7 @@ class ProductionTrackingController extends Controller
                     $hasAnyDate = true;
                     $qcTargetDate = $this->parseExcelDate($row[$qcColIndex]);
                     if ($qcTargetDate === false) {
-                        $rowErrors[] = "Row {$actualRowNumber}: Format tanggal tidak valid pada kolom QE TARGET.";
+                        $rowErrors[] = "Row {$actualRowNumber}: Invalid date format in QE TARGET column.";
                         continue;
                     }
                 }
@@ -1019,7 +1019,7 @@ class ProductionTrackingController extends Controller
                     $hasAnyDate = true;
                     $mgmTargetDate = $this->parseExcelDate($row[$mgmColIndex]);
                     if ($mgmTargetDate === false) {
-                        $rowErrors[] = "Row {$actualRowNumber}: Format tanggal tidak valid pada kolom MGM TARGET.";
+                        $rowErrors[] = "Row {$actualRowNumber}: Invalid date format in MGM TARGET column.";
                         continue;
                     }
                 }
@@ -1030,7 +1030,7 @@ class ProductionTrackingController extends Controller
                 }
 
                 if (!ctype_digit($rawPartId)) {
-                    $rowErrors[] = "Row {$actualRowNumber}: PART ID '{$rawPartId}' tidak valid.";
+                    $rowErrors[] = "Row {$actualRowNumber}: Invalid PART ID '{$rawPartId}'.";
                     continue;
                 }
 
@@ -1041,19 +1041,19 @@ class ProductionTrackingController extends Controller
                 ])->find((int) $rawPartId);
 
                 if (!$part) {
-                    $rowErrors[] = "Row {$actualRowNumber}: Part dengan ID '{$rawPartId}' tidak ditemukan di database.";
+                    $rowErrors[] = "Row {$actualRowNumber}: Part with ID '{$rawPartId}' not found in database.";
                     continue;
                 }
 
                 $partNo = optional($part->product)->part_no ?? "ID {$part->id}";
 
                 if (!$part->product || $part->product->masterRoutings->isEmpty()) {
-                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Part belum memiliki Master Routing di database.";
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Part has no Master Routing configured in database.";
                     continue;
                 }
 
                 if ($part->status !== 'PO_REGISTERED' && $part->status !== 'WAITING_DEPT_CONFIRM') {
-                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Status saat ini '{$part->status}', tidak dapat diubah lewat Import Setup.";
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Current status is '{$part->status}' and cannot be updated via Import Setup.";
                     continue;
                 }
 
@@ -1063,11 +1063,11 @@ class ProductionTrackingController extends Controller
 
                 $built = \App\Services\PartRoutingService::buildRoutingFromProduct($part->product, $datesByProcessId);
                 if (!empty($built['missing_departments'])) {
-                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Belum ada departemen default untuk proses: " . implode(', ', $built['missing_departments']) . '.';
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): No default department configured for process(es): " . implode(', ', $built['missing_departments']) . '.';
                     continue;
                 }
                 if (!empty($built['missing_processes'])) {
-                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Tanggal proses belum lengkap: " . implode(', ', $built['missing_processes']) . '.';
+                    $rowErrors[] = "Row {$actualRowNumber} (Part '{$partNo}'): Missing target date for process(es): " . implode(', ', $built['missing_processes']) . '.';
                     continue;
                 }
 
@@ -1098,26 +1098,26 @@ class ProductionTrackingController extends Controller
                     $errorList .= "<li>{$err}</li>";
                 }
                 if (count($rowErrors) > 10) {
-                    $errorList .= "<li>...dan " . (count($rowErrors) - 10) . " error lainnya.</li>";
+                    $errorList .= "<li>...and " . (count($rowErrors) - 10) . " more error(s).</li>";
                 }
                 $errorList .= "</ul>";
 
-                return back()->with('error_details', "<strong>Import Setup Jadwal gagal:</strong>" . $errorList)
-                             ->with('error', 'Import Setup Jadwal gagal. Silakan periksa detail error di halaman.');
+                return back()->with('error_details', "<strong>Schedule import failed:</strong>" . $errorList)
+                             ->with('error', 'Schedule import failed. Please check the error details on the page.');
             }
 
             if ($updatedCount === 0) {
                 \Illuminate\Support\Facades\DB::rollBack();
-                return back()->with('error', 'Tidak ada baris yang diisi tanggalnya. Silakan isi tanggal pada sel kuning/hijau terlebih dahulu.');
+                return back()->with('error', 'No rows have target dates filled in. Please fill in the yellow/green cells first.');
             }
 
             \Illuminate\Support\Facades\DB::commit();
-            $skipMsg = $skippedCount > 0 ? " ({$skippedCount} baris kosong dilewati)" : '';
-            return back()->with('success', "Berhasil! {$updatedCount} part berhasil di-setup jadwalnya dan dikirim ke proses produksi.{$skipMsg}");
+            $skipMsg = $skippedCount > 0 ? " ({$skippedCount} blank row(s) skipped)" : '';
+            return back()->with('success', "Success! {$updatedCount} part(s) scheduled and sent to production.{$skipMsg}");
 
         } catch (\Exception $e) {
             \Illuminate\Support\Facades\DB::rollBack();
-            return back()->with('error', 'Gagal memproses file Excel: ' . $e->getMessage());
+            return back()->with('error', 'Failed processing Excel file: ' . $e->getMessage());
         }
     }
 

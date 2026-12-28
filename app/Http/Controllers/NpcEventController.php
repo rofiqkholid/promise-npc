@@ -73,7 +73,7 @@ class NpcEventController extends Controller
                         'editUrl' => route('events.edit', $event->hashed_id),
                         'deleteUrl' => route('events.destroy', $event->hashed_id),
                         'deleteMessage' => 'Are you sure you want to delete this data?',
-                        'extraButtons' => '<a href="' . route('events.export-routing-template', $event->hashed_id) . '" class="text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 p-2 transition" title="Export Template Setup Jadwal (Excel)"><i class="fa-solid fa-file-excel"></i></a>'
+                        'extraButtons' => '<a href="' . route('events.export-routing-template', $event->hashed_id) . '" class="text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 p-2 transition" title="Export Routing Schedule Template (Excel)"><i class="fa-solid fa-file-excel"></i></a>'
                             . '<a href="' . route('events.parts.index', $event->hashed_id) . '" class="text-blue-600 hover:text-blue-800 hover:bg-blue-50 p-2 transition" title="Parts List"><i class="fa-solid fa-list-check"></i></a>'
                     ])->render();
                 })
