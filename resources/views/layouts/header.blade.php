@@ -125,7 +125,6 @@
                     </div>
                     <div class="hidden md:block text-right">
                         <p class="text-sm font-semibold text-slate-700 dark:text-gray-200 leading-none">{{ Auth::user()->name }}</p>
-                        <p class="text-[11px] text-slate-400 dark:text-gray-500 mt-1">{{ Auth::user()->roles->pluck('name')->join(', ') ?: 'User' }}</p>
                     </div>
                     <i class="fa-solid fa-chevron-down text-xs text-slate-400 dark:text-gray-500 ml-1 transition-transform duration-200" :class="{'rotate-180': open}"></i>
                 </button>
@@ -136,7 +135,6 @@
                     
                     <div class="px-4 py-3 border-b border-slate-50 dark:border-gray-700 md:hidden">
                         <p class="text-sm font-semibold text-slate-800 dark:text-gray-200">{{ Auth::user()->name }}</p>
-                        <p class="text-xs text-slate-500 dark:text-gray-400">{{ Auth::user()->roles->pluck('name')->join(', ') ?: 'User' }}</p>
                     </div>
 
                     <a href="{{ route('profile.index') }}" class="block px-4 py-2 text-[13px] text-slate-600 dark:text-gray-300 hover:bg-slate-50 dark:hover:bg-gray-700 hover:text-primary-600 dark:hover:text-primary-400 flex items-center gap-2">
