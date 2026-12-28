@@ -113,7 +113,7 @@
         ];
     @endphp
 
-    <div class="relative z-30 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4 flex-none">
+    <div class="relative z-20 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4 flex-none">
         @foreach($kpiCards as $card)
         <div class="{{ $card['wrapperClass'] }}" :class="{ 'z-40': open }" x-data="kpiPopover('{{ route('dashboard.kpi-details', ['type' => $card['type']]) }}')" @click.outside="open = false">
             <div @click="toggle()" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 sm:p-4 shadow-sm flex justify-between items-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors h-full">
