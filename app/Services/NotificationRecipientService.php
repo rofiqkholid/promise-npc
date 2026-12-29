@@ -71,10 +71,7 @@ class NotificationRecipientService
             }
         }
 
-        // Clean & unique emails
-        return array_values(array_unique(array_filter($emails, function ($email) {
-            return filter_var($email, FILTER_VALIDATE_EMAIL);
-        })));
+        return self::sanitizeEmails($emails);
     }
 
     /**
@@ -135,9 +132,7 @@ class NotificationRecipientService
             $emails = array_merge($emails, $fallbackEmails);
         }
 
-        return array_values(array_unique(array_filter($emails, function ($email) {
-            return filter_var($email, FILTER_VALIDATE_EMAIL);
-        })));
+        return self::sanitizeEmails($emails);
     }
 
     /**
@@ -188,8 +183,47 @@ class NotificationRecipientService
             }
         }
 
-        return array_values(array_unique(array_filter($emails, function ($email) {
-            return filter_var($email, FILTER_VALIDATE_EMAIL);
-        })));
+        return self::sanitizeEmails($emails);
+    }
+
+    /**
+     * Filter out invalid emails and RFC 2606 reserved/dummy domains so one dummy
+     * address does not cause SMTP 501 rejection for all other recipients.
+     *
+     * @param array<string> $emails
+     * @return array<string>
+     */
+    private static function sanitizeEmails(array $emails): array
+    {
+        $reservedDomains = ['example.com', 'example.net', 'example.org', 'localhost'];
+        $reservedTlds = ['.example', '.test', '.invalid', '.localhost'];
+
+        $valid = [];
+        foreach ($emails as $email) {
+            $email = trim((string) $email);
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+
+            $domain = strtolower(substr(strrchr($email, '@'), 1));
+            if (in_array($domain, $reservedDomains, true)) {
+                continue;
+            }
+
+            $isReservedTld = false;
+            foreach ($reservedTlds as $tld) {
+                if (str_ends_with($domain, $tld)) {
+                    $isReservedTld = true;
+                    break;
+                }
+            }
+            if ($isReservedTld) {
+                continue;
+            }
+
+            $valid[] = $email;
+        }
+
+        return array_values(array_unique($valid));
     }
 }
